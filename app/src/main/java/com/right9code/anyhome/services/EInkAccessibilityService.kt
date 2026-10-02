@@ -28,7 +28,11 @@ class EInkAccessibilityService : AccessibilityService() {
         // No-op
     }
 
-    fun lockScreen(): Boolean {
-        return performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+    fun openNotifications(): Boolean {
+        return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    }
+
+    fun openQuickSettings(): Boolean {
+        return performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
     }
 }

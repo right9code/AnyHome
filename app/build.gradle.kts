@@ -56,9 +56,9 @@ dependencies {
 }
 
 fun getVersionCode(): Int {
-    return 3
+    return 4
 }
 
 fun getVersionName(): String {
-    return "0.0.3-alpha"
+    return "0.0.4-alpha"
 }

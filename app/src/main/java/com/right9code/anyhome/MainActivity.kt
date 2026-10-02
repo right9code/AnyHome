@@ -2,7 +2,6 @@ package com.right9code.anyhome
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,7 +25,6 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -37,14 +35,11 @@ import android.widget.TextView
 import android.widget.Toast
 import com.right9code.anyhome.data.PreferencesManager
 import com.right9code.anyhome.engine.FontManager
-import com.right9code.anyhome.data.QuotesManager
 import com.right9code.anyhome.engine.FrontlightController
 import com.right9code.anyhome.engine.IconProcessor
 import com.right9code.anyhome.engine.Page
 import com.right9code.anyhome.engine.PagedAppViewManager
 import com.right9code.anyhome.ui.SettingsActivity
-import java.text.SimpleDateFormat
-import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.pow
@@ -67,32 +62,6 @@ class MainActivity : Activity() {
     private lateinit var nextBtn: Button
     private lateinit var pageLabel: TextView
 
-    // Lock Screen Views
-    private lateinit var lockOverlay: FrameLayout
-    private lateinit var lockContent: LinearLayout
-    private lateinit var lockTime: TextView
-    private lateinit var lockDate: TextView
-    private lateinit var lockBattery: TextView
-    private lateinit var lockQuoteContainer: LinearLayout
-    private lateinit var lockQuoteText: TextView
-    private lateinit var lockOwnerContainer: LinearLayout
-    private lateinit var lockOwnerName: TextView
-    private lateinit var lockOwnerContacts: TextView
-    private lateinit var lockOwnerAddress: TextView
-    private lateinit var lockHint: TextView
-
-    // PIN Keypad Views
-    private lateinit var pinKeypadContainer: LinearLayout
-    private lateinit var pinTitle: TextView
-    private lateinit var pinDots: TextView
-    private lateinit var pinError: TextView
-    private lateinit var btnPinBack: Button
-    private val enteredPin = StringBuilder()
-    private var currentLockQuote: String = ""
-
-    private var isLocked: Boolean = false
-    private lateinit var lockGestureDetector: GestureDetector
-
     private var allApps: List<ResolveInfo> = emptyList()
     private var pages: List<Page> = emptyList()
     private var currentPage = 1
@@ -109,6 +78,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         PreferencesManager.init(this)
         PreferencesManager.resetIconModeIfInvalid()
         FrontlightController.init(this)
@@ -129,33 +99,12 @@ class MainActivity : Activity() {
         nextBtn = findViewById(R.id.next_btn)
         pageLabel = findViewById(R.id.page_label)
 
-        // Bind Lock Screen & Keypad
-        lockOverlay = findViewById(R.id.lock_overlay)
-        lockContent = findViewById(R.id.lock_content)
-        lockTime = findViewById(R.id.lock_time)
-        lockDate = findViewById(R.id.lock_date)
-        lockBattery = findViewById(R.id.lock_battery)
-        lockQuoteContainer = findViewById(R.id.lock_quote_container)
-        lockQuoteText = findViewById(R.id.lock_quote_text)
-        lockOwnerContainer = findViewById(R.id.lock_owner_container)
-        lockOwnerName = findViewById(R.id.lock_owner_name)
-        lockOwnerContacts = findViewById(R.id.lock_owner_contacts)
-        lockOwnerAddress = findViewById(R.id.lock_owner_address)
-        lockHint = findViewById(R.id.lock_hint)
-
-        pinKeypadContainer = findViewById(R.id.pin_keypad_container)
-        pinTitle = findViewById(R.id.pin_title)
-        pinDots = findViewById(R.id.pin_dots)
-        pinError = findViewById(R.id.pin_error)
-        btnPinBack = findViewById(R.id.btn_pin_back)
-
         setupFullScreen()
 
         loadApps()
         setupHeader()
         setupGestures()
         setupControls()
-        setupLockKeypad()
         applySettings()
         recalcPages()
         renderPage()
@@ -164,6 +113,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (instance == this) instance = null
         try {
             unregisterReceiver(headerReceiver)
         } catch (e: Exception) {
@@ -246,8 +196,6 @@ class MainActivity : Activity() {
             addAction(android.content.Intent.ACTION_TIME_CHANGED)
             addAction(android.content.Intent.ACTION_DATE_CHANGED)
             addAction(android.content.Intent.ACTION_BATTERY_CHANGED)
-            addAction(android.content.Intent.ACTION_SCREEN_OFF)
-            addAction(android.content.Intent.ACTION_SCREEN_ON)
         }
         registerReceiver(headerReceiver, filter)
 
@@ -277,194 +225,27 @@ class MainActivity : Activity() {
         val dateFormat = android.text.format.DateFormat.getMediumDateFormat(this)
         time.text = timeFormat.format(now.time)
         date.text = dateFormat.format(now.time)
-        if (isLocked) {
-            updateLockScreenWidgets()
-        }
     }
 
-    private fun updateBattery() {
-        val intent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+    private var lastBatteryPct: Int = 0
+    private var lastCharging: Boolean = false
+
+    private fun updateBattery(batteryIntent: Intent? = null) {
+        val intent = batteryIntent ?: registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1
-        val batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale) else 0
+        val batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale) else lastBatteryPct
         val charging = plugged == BatteryManager.BATTERY_PLUGGED_AC || plugged == BatteryManager.BATTERY_PLUGGED_USB || plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+
+        lastBatteryPct = batteryPct
+        lastCharging = charging
+
         battery.text = if (charging) {
             "${batteryPct}% AC"
         } else {
             "$batteryPct%"
         }
-        if (isLocked) {
-            updateLockScreenWidgets()
-        }
-    }
-
-    private fun updateLockScreenWidgets() {
-        val now = java.util.Calendar.getInstance()
-        val timeFormat = android.text.format.DateFormat.getTimeFormat(this)
-        val dayFormat = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault())
-        lockTime.text = timeFormat.format(now.time)
-        lockDate.text = dayFormat.format(now.time)
-
-        val intent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1
-        val batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale) else 0
-        val charging = plugged == BatteryManager.BATTERY_PLUGGED_AC || plugged == BatteryManager.BATTERY_PLUGGED_USB || plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
-        lockBattery.text = if (charging) "[ $batteryPct% • CHARGING ]" else "[ $batteryPct% • BATTERY ]"
-
-        // Quote: only select a new quote if one hasn't been chosen for this lock session
-        if (currentLockQuote.isEmpty()) {
-            currentLockQuote = QuotesManager.getNextQuote(this)
-        }
-        lockQuoteText.text = currentLockQuote
-
-        // Owner details
-        val name = PreferencesManager.ownerName ?: ""
-        val phone = PreferencesManager.ownerPhone ?: ""
-        val email = PreferencesManager.ownerEmail ?: ""
-        val addr = PreferencesManager.ownerAddress ?: ""
-
-        if (name.isNotEmpty()) {
-            lockOwnerName.visibility = View.VISIBLE
-            lockOwnerName.text = "👤 Owner: $name"
-        } else {
-            lockOwnerName.visibility = View.GONE
-        }
-
-        val contacts = mutableListOf<String>()
-        if (phone.isNotEmpty()) contacts.add("📞 $phone")
-        if (email.isNotEmpty()) contacts.add("✉️ $email")
-        if (contacts.isNotEmpty()) {
-            lockOwnerContacts.visibility = View.VISIBLE
-            lockOwnerContacts.text = contacts.joinToString("  •  ")
-        } else {
-            lockOwnerContacts.visibility = View.GONE
-        }
-
-        if (addr.isNotEmpty()) {
-            lockOwnerAddress.visibility = View.VISIBLE
-            lockOwnerAddress.text = "📍 $addr"
-        } else {
-            lockOwnerAddress.visibility = View.GONE
-        }
-
-        // Display Mode: 0=Full, 1=Quote Only, 2=Owner Only, 3=Clock Only
-        val mode = PreferencesManager.lockDisplayMode
-        val hasOwner = name.isNotEmpty() || phone.isNotEmpty() || email.isNotEmpty() || addr.isNotEmpty()
-        lockQuoteContainer.visibility = if (mode == 0 || mode == 1) View.VISIBLE else View.GONE
-        lockOwnerContainer.visibility = if ((mode == 0 || mode == 2) && hasOwner) View.VISIBLE else View.GONE
-
-        val hasPin = !PreferencesManager.lockPin.isNullOrEmpty()
-        lockHint.text = if (hasPin) "▲ Swipe up or tap to enter PIN" else "▲ Swipe up or tap to unlock"
-    }
-
-    private fun setupLockKeypad() {
-        val pinBtns = intArrayOf(
-            R.id.btn_pin_0, R.id.btn_pin_1, R.id.btn_pin_2, R.id.btn_pin_3,
-            R.id.btn_pin_4, R.id.btn_pin_5, R.id.btn_pin_6, R.id.btn_pin_7,
-            R.id.btn_pin_8, R.id.btn_pin_9
-        )
-        for (i in 0..9) {
-            findViewById<Button>(pinBtns[i]).setOnClickListener {
-                appendPinDigit(i.toString())
-            }
-        }
-        findViewById<Button>(R.id.btn_pin_delete).setOnClickListener {
-            if (enteredPin.isNotEmpty()) {
-                enteredPin.deleteCharAt(enteredPin.length - 1)
-                updatePinDots()
-            }
-        }
-        findViewById<Button>(R.id.btn_pin_enter).setOnClickListener {
-            checkPinAndUnlock()
-        }
-        btnPinBack.setOnClickListener {
-            pinKeypadContainer.visibility = View.GONE
-            lockContent.visibility = View.VISIBLE
-            enteredPin.clear()
-            updatePinDots()
-        }
-    }
-
-    private fun appendPinDigit(d: String) {
-        val targetPin = PreferencesManager.lockPin ?: ""
-        val maxLen = if (targetPin.isNotEmpty()) targetPin.length else 4
-        if (enteredPin.length < maxLen) {
-            enteredPin.append(d)
-            updatePinDots()
-            if (enteredPin.length == maxLen) {
-                handler.postDelayed({ checkPinAndUnlock() }, 100)
-            }
-        }
-    }
-
-    private fun updatePinDots() {
-        val targetPin = PreferencesManager.lockPin ?: ""
-        val maxLen = if (targetPin.isNotEmpty()) targetPin.length else 4
-        val sb = StringBuilder()
-        for (i in 0 until maxLen) {
-            if (i > 0) sb.append("  ")
-            sb.append(if (i < enteredPin.length) "●" else "○")
-        }
-        pinDots.text = sb.toString()
-        pinError.visibility = View.INVISIBLE
-    }
-
-    private fun checkPinAndUnlock() {
-        val targetPin = PreferencesManager.lockPin
-        if (targetPin.isNullOrEmpty() || enteredPin.toString() == targetPin) {
-            unlockScreen()
-        } else {
-            pinError.visibility = View.VISIBLE
-            val targetLen = if (!targetPin.isNullOrEmpty()) targetPin.length else 4
-            val sb = StringBuilder()
-            for (i in 0 until targetLen) {
-                if (i > 0) sb.append("  ")
-                sb.append("●")
-            }
-            pinDots.text = sb.toString()
-            handler.postDelayed({
-                enteredPin.clear()
-                updatePinDots()
-            }, 600)
-        }
-    }
-
-    private fun requestUnlock() {
-        val targetPin = PreferencesManager.lockPin
-        if (!targetPin.isNullOrEmpty()) {
-            lockContent.visibility = View.GONE
-            pinKeypadContainer.visibility = View.VISIBLE
-            enteredPin.clear()
-            updatePinDots()
-        } else {
-            unlockScreen()
-        }
-    }
-
-    fun lockScreen(forceNewQuote: Boolean = false) {
-        if (!PreferencesManager.enableLockscreen) return
-        isLocked = true
-        if (forceNewQuote || currentLockQuote.isEmpty()) {
-            currentLockQuote = QuotesManager.getNextQuote(this)
-        }
-        pinKeypadContainer.visibility = View.GONE
-        lockContent.visibility = View.VISIBLE
-        enteredPin.clear()
-        updateLockScreenWidgets()
-        lockOverlay.visibility = View.VISIBLE
-    }
-
-    fun unlockScreen() {
-        isLocked = false
-        currentLockQuote = ""
-        enteredPin.clear()
-        pinKeypadContainer.visibility = View.GONE
-        lockContent.visibility = View.VISIBLE
-        lockOverlay.visibility = View.GONE
-        triggerEInkRefresh()
     }
 
     private val headerReceiver = object : android.content.BroadcastReceiver() {
@@ -473,21 +254,7 @@ class MainActivity : Activity() {
                 android.content.Intent.ACTION_TIME_TICK,
                 android.content.Intent.ACTION_TIME_CHANGED,
                 android.content.Intent.ACTION_DATE_CHANGED -> updateTimeAndDate()
-                android.content.Intent.ACTION_BATTERY_CHANGED -> updateBattery()
-                android.content.Intent.ACTION_SCREEN_OFF -> {
-                    if (PreferencesManager.enableLockscreen) {
-                        lockScreen(forceNewQuote = true)
-                    }
-                }
-                android.content.Intent.ACTION_SCREEN_ON -> {
-                    if (PreferencesManager.enableLockscreen) {
-                        if (!isLocked) {
-                            lockScreen(forceNewQuote = true)
-                        } else {
-                            updateLockScreenWidgets()
-                        }
-                    }
-                }
+                android.content.Intent.ACTION_BATTERY_CHANGED -> updateBattery(intent)
             }
         }
     }
@@ -501,7 +268,7 @@ class MainActivity : Activity() {
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (isTapOnClock(e)) {
-                    performLock()
+                    triggerEInkRefresh()
                     return true
                 }
                 return false
@@ -585,45 +352,9 @@ class MainActivity : Activity() {
             }
         })
 
-        lockGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean = true
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (pinKeypadContainer.visibility != View.VISIBLE) {
-                    requestUnlock()
-                    return true
-                }
-                return false
-            }
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (pinKeypadContainer.visibility != View.VISIBLE) {
-                    requestUnlock()
-                    return true
-                }
-                return false
-            }
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                val dy = e2.y - (e1?.y ?: 0f)
-                if (dy < -dpToPx(30)) {
-                    if (pinKeypadContainer.visibility != View.VISIBLE) {
-                        requestUnlock()
-                        return true
-                    }
-                }
-                return false
-            }
-        })
-
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (isLocked) {
-            if (pinKeypadContainer.visibility == View.VISIBLE) {
-                return super.dispatchTouchEvent(event)
-            }
-            lockGestureDetector.onTouchEvent(event)
-            return true
-        }
-
         // Handle triple-tap detection directly in navBar for page label
         if (navBar.visibility == View.VISIBLE && event.action == MotionEvent.ACTION_UP) {
             val pageLoc = IntArray(2)
@@ -729,9 +460,6 @@ class MainActivity : Activity() {
             }
             PreferencesManager.ACTION_LAUNCHER_SETTINGS -> {
                 startActivity(Intent(this, SettingsActivity::class.java))
-            }
-            PreferencesManager.ACTION_LOCK_SCREEN -> {
-                performLock()
             }
         }
     }
@@ -1011,6 +739,8 @@ class MainActivity : Activity() {
 
     private fun openNotifications() {
         Log.d("AnyHome", "openNotifications invoked")
+        val a11y = com.right9code.anyhome.services.EInkAccessibilityService.instance
+        if (a11y != null && a11y.openNotifications()) return
         try {
             val statusBarService = getSystemService("statusbar") ?: getSystemService(STATUS_BAR_SERVICE)
             val method = statusBarService.javaClass.getMethod("expandNotificationsPanel")
@@ -1053,6 +783,9 @@ class MainActivity : Activity() {
             Log.d("AnyHome", "content call setting_einkcenter failed", e)
         }
 
+        val a11y = com.right9code.anyhome.services.EInkAccessibilityService.instance
+        if (a11y != null && a11y.openQuickSettings()) return
+
         Executors.newSingleThreadExecutor().execute {
             try {
                 Runtime.getRuntime().exec(arrayOf("su", "-c", "content call --uri content://com.xrz.sys.control.provider --method showMenuControl 2>/dev/null || cmd statusbar expand-settings 2>/dev/null")).waitFor()
@@ -1087,18 +820,6 @@ class MainActivity : Activity() {
         }, 80)
     }
 
-    private fun performLock() {
-        if (PreferencesManager.enableLockscreen) {
-            lockScreen(forceNewQuote = true)
-        }
-        val a11y = com.right9code.anyhome.services.EInkAccessibilityService.instance
-        if (a11y != null) {
-            handler.postDelayed({
-                a11y.lockScreen()
-            }, 100)
-        }
-    }
-
     private fun isTapOnClock(e: MotionEvent): Boolean {
         val loc = IntArray(2)
         time.getLocationOnScreen(loc)
@@ -1110,9 +831,6 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         FrontlightController.restoreLightIfNeeded(this)
-        if (PreferencesManager.enableLockscreen && isLocked) {
-            lockScreen(forceNewQuote = false)
-        }
         if (PreferencesManager.kioskEnabled) {
             val now = SystemClock.elapsedRealtime()
             val timeSinceLastLaunch = now - lastKioskLaunch
@@ -1145,6 +863,14 @@ class MainActivity : Activity() {
         recalcPages()
         applySettings()
         renderPage()
+    }
+
+    override fun onPause() {
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -1225,5 +951,10 @@ class MainActivity : Activity() {
 
     private fun dpToPx(dp: Int): Float {
         return dp * resources.displayMetrics.density
+    }
+
+    companion object {
+        var instance: MainActivity? = null
+            private set
     }
 }
