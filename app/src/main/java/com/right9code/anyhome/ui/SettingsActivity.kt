@@ -445,7 +445,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun setupLauncherTab() {
-        settingsVersion.text = "AnyHome v0.0.4-alpha • by right9code"
+        settingsVersion.text = "AnyHome v0.0.5 • by right9code"
         pickKioskBtn.text = getAppLabel(PreferencesManager.kioskPackage)?.let { "Home: $it" } ?: "Select Home App"
 
         settingsGithubLink.setOnClickListener {
