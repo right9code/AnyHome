@@ -21,11 +21,9 @@ object FontManager {
         }
     }
 
-    fun applyToTextView(context: Context, textView: android.widget.TextView) {
-        val tf = loadCustomFont(context)
-        if (tf != null) {
-            textView.typeface = tf
-        }
+    fun applyToTextView(context: Context, textView: android.widget.TextView, bold: Boolean = false) {
+        val tf = loadCustomFont(context) ?: return
+        textView.setTypeface(tf, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
     fun streamFontToCache(context: Context, uri: android.net.Uri): Boolean {

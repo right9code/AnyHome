@@ -1,119 +1,349 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settings_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@color/white">
 
-    <!-- ── Launcher Settings ─────────────────────────────────── -->
+    <LinearLayout
+        android:id="@+id/settings_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/white">
+
+        <TextView
+            android:id="@+id/settings_bar_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Settings"
+            android:textStyle="bold"
+            android:fontFamily="serif"
+            android:textColor="@color/black"
+            android:includeFontPadding="false" />
+
+        <LinearLayout
+            android:id="@+id/settings_done_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/settings_done_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Done"
+                android:textColor="@color/black"
+                android:includeFontPadding="false" />
+
+            <ImageView
+                android:id="@+id/settings_done_icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:src="@drawable/ic_check"
+                android:scaleType="fitCenter"
+                android:contentDescription="@null" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <View
+        android:id="@+id/settings_bar_line"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:background="@color/black" />
+
     <ScrollView
-        android:id="@+id/tab_launcher_scroll"
+        android:id="@+id/settings_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:fillViewport="true"
-        android:background="@color/white"
-        android:visibility="visible">
+        android:scrollbars="none"
+        android:fadeScrollbars="true"
+        android:background="@color/white">
 
         <LinearLayout
+            android:id="@+id/settings_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="10dp">
+            android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/settings_version"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="12sp"
-                android:textColor="@color/black"
-                android:layout_marginBottom="4dp" />
-
-            <TextView
-                android:id="@+id/settings_github_link"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/repo_link"
-                android:textSize="12sp"
-                android:textColor="@color/black"
-                android:textStyle="bold"
-                android:layout_marginBottom="12dp" />
-
-            <TextView
-                android:id="@+id/settings_rows_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/pref_rows"
-                android:textSize="14sp"
-                android:textColor="@color/black" />
-
-            <SeekBar
-                android:id="@+id/settings_rows"
+            <LinearLayout
+                android:id="@+id/settings_layout_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="7"
-                android:min="1"
-                android:layout_marginBottom="12dp" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-            <TextView
-                android:id="@+id/settings_cols_label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/pref_cols"
-                android:textSize="14sp"
-                android:textColor="@color/black" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Layout"
+                    android:textStyle="bold"
+                    android:textColor="@color/black"
+                    android:includeFontPadding="false" />
 
-            <SeekBar
-                android:id="@+id/settings_cols"
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1"
+                    android:background="@color/black" />
+            </LinearLayout>
+
+            <!-- Columns stepper -->
+            <LinearLayout
+                android:id="@+id/row_columns"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:max="3"
-                android:min="1"
-                android:layout_marginBottom="12dp" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Columns"
+                    android:textColor="@color/black"
+                    android:includeFontPadding="false" />
+
+                <LinearLayout
+                    android:id="@+id/cols_step"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@color/white">
+
+                    <ImageButton
+                        android:id="@+id/cols_minus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_minus"
+                        android:background="@null"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Decrease Columns" />
+
+                    <TextView
+                        android:id="@+id/cols_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="3"
+                        android:textColor="@color/black"
+                        android:includeFontPadding="false" />
+
+                    <ImageButton
+                        android:id="@+id/cols_plus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_plus"
+                        android:background="@null"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Increase Columns" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Rows stepper -->
+            <LinearLayout
+                android:id="@+id/row_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Rows"
+                    android:textColor="@color/black"
+                    android:includeFontPadding="false" />
+
+                <LinearLayout
+                    android:id="@+id/rows_step"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@color/white">
+
+                    <ImageButton
+                        android:id="@+id/rows_minus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_minus"
+                        android:background="@null"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Decrease Rows" />
+
+                    <TextView
+                        android:id="@+id/rows_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="3"
+                        android:textColor="@color/black"
+                        android:includeFontPadding="false" />
+
+                    <ImageButton
+                        android:id="@+id/rows_plus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_plus"
+                        android:background="@null"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Increase Rows" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Label size stepper -->
+            <LinearLayout
+                android:id="@+id/row_size"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Label size"
+                    android:textColor="@color/black"
+                    android:includeFontPadding="false" />
+
+                <LinearLayout
+                    android:id="@+id/size_step"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:background="@color/white">
+
+                    <ImageButton
+                        android:id="@+id/size_minus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_minus"
+                        android:background="@null"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Decrease Label size" />
+
+                    <TextView
+                        android:id="@+id/size_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="100"
+                        android:textColor="@color/black"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/size_percent"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="%"
+                        android:textColor="@color/black"
+                        android:includeFontPadding="false" />
+
+                    <ImageButton
+                        android:id="@+id/size_plus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:src="@drawable/ic_plus"
+                        android:background="@null"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Increase Label size" />
+                </LinearLayout>
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/settings_icon_label"
-                android:layout_width="wrap_content"
+                android:id="@+id/icon_mode_label"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/pref_icon_mode"
-                android:textSize="14sp"
+                android:text="Icon Mode"
                 android:textColor="@color/black"
-                android:layout_marginBottom="4dp" />
+                android:includeFontPadding="false" />
 
             <RadioGroup
                 android:id="@+id/settings_icon_mode"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="12dp">
+                android:orientation="horizontal">
 
                 <RadioButton
                     android:id="@+id/icon_text"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Text"
-                    android:textSize="12sp"
-                    android:textColor="@color/black" />
+                    android:text="Text only"
+                    android:textColor="@color/black"
+                    android:buttonTint="@color/black" />
 
                 <RadioButton
                     android:id="@+id/icon_monogram"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Mono"
-                    android:textSize="12sp"
-                    android:textColor="@color/black" />
+                    android:text="Initials"
+                    android:textColor="@color/black"
+                    android:buttonTint="@color/black" />
 
                 <RadioButton
                     android:id="@+id/icon_system"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="System"
-                    android:textSize="12sp"
-                    android:textColor="@color/black" />
+                    android:text="Icons"
+                    android:textColor="@color/black"
+                    android:buttonTint="@color/black" />
+            </RadioGroup>
 
+            <RadioGroup
+                android:id="@+id/settings_shape"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <RadioButton
+                    android:id="@+id/shape_circle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/shape_circle"
+                    android:textColor="@color/black"
+                    android:buttonTint="@color/black" />
+
+                <RadioButton
+                    android:id="@+id/shape_squircle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/shape_squircle"
+                    android:textColor="@color/black"
+                    android:buttonTint="@color/black" />
+
+                <RadioButton
+                    android:id="@+id/shape_square"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/shape_square"
+                    android:textColor="@color/black"
+                    android:buttonTint="@color/black" />
             </RadioGroup>
 
             <CheckBox
@@ -122,7 +352,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/pref_show_pinned"
                 android:textColor="@color/black"
-                android:layout_marginBottom="8dp" />
+                android:buttonTint="@color/black"
+                android:background="@null" />
 
             <CheckBox
                 android:id="@+id/settings_show_nav"
@@ -130,7 +361,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/pref_show_nav"
                 android:textColor="@color/black"
-                android:layout_marginBottom="8dp" />
+                android:buttonTint="@color/black"
+                android:background="@null" />
 
             <CheckBox
                 android:id="@+id/settings_show_search"
@@ -138,7 +370,17 @@
                 android:layout_height="wrap_content"
                 android:text="@string/pref_show_search"
                 android:textColor="@color/black"
-                android:layout_marginBottom="8dp" />
+                android:buttonTint="@color/black"
+                android:background="@null" />
+
+            <CheckBox
+                android:id="@+id/settings_time_24h"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="24-hour time"
+                android:textColor="@color/black"
+                android:buttonTint="@color/black"
+                android:background="@null" />
 
             <CheckBox
                 android:id="@+id/settings_show_borders"
@@ -146,7 +388,8 @@
                 android:layout_height="wrap_content"
                 android:text="@string/pref_show_borders"
                 android:textColor="@color/black"
-                android:layout_marginBottom="8dp" />
+                android:buttonTint="@color/black"
+                android:background="@null" />
 
             <CheckBox
                 android:id="@+id/settings_volume_nav"
@@ -154,93 +397,97 @@
                 android:layout_height="wrap_content"
                 android:text="@string/pref_volume_nav"
                 android:textColor="@color/black"
-                android:layout_marginBottom="12dp" />
+                android:buttonTint="@color/black"
+                android:background="@null" />
 
             <LinearLayout
+                android:id="@+id/settings_pair"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="12dp">
+                android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/pick_kiosk_btn"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/pick_kiosk_app"
-                    android:background="@color/white"
                     android:textColor="@color/black"
-                    android:layout_marginEnd="4dp" />
+                    android:background="@color/white" />
 
                 <Button
                     android:id="@+id/pick_font_btn"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/pick_font"
-                    android:background="@color/white"
                     android:textColor="@color/black"
-                    android:layout_marginStart="4dp" />
-
+                    android:background="@color/white" />
             </LinearLayout>
 
             <TextView
+                android:id="@+id/gesture_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/pref_gestures_title"
-                android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="@color/black"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="8dp" />
+                android:includeFontPadding="false" />
 
             <Button
                 android:id="@+id/btn_gesture_page_triple"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:background="@drawable/bg_border_rect"
-                android:textColor="@color/black"
-                android:textSize="12sp"
-                android:layout_marginBottom="6dp" />
+                android:layout_height="wrap_content"
+                android:background="@color/white"
+                android:textColor="@color/black" />
 
             <Button
                 android:id="@+id/btn_gesture_prev_long"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:background="@drawable/bg_border_rect"
-                android:textColor="@color/black"
-                android:textSize="12sp"
-                android:layout_marginBottom="6dp" />
+                android:layout_height="wrap_content"
+                android:background="@color/white"
+                android:textColor="@color/black" />
 
             <Button
                 android:id="@+id/btn_gesture_next_long"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:background="@drawable/bg_border_rect"
-                android:textColor="@color/black"
-                android:textSize="12sp"
-                android:layout_marginBottom="6dp" />
+                android:layout_height="wrap_content"
+                android:background="@color/white"
+                android:textColor="@color/black" />
 
             <Button
                 android:id="@+id/btn_gesture_time_long"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:background="@drawable/bg_border_rect"
-                android:textColor="@color/black"
-                android:textSize="12sp"
-                android:layout_marginBottom="6dp" />
+                android:layout_height="wrap_content"
+                android:background="@color/white"
+                android:textColor="@color/black" />
 
             <Button
                 android:id="@+id/btn_gesture_settings_long"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:background="@drawable/bg_border_rect"
+                android:layout_height="wrap_content"
+                android:background="@color/white"
+                android:textColor="@color/black" />
+
+            <TextView
+                android:id="@+id/settings_version"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="AnyHome v0.0.4-alpha • by right9code"
                 android:textColor="@color/black"
-                android:textSize="12sp"
-                android:layout_marginBottom="24dp" />
+                android:gravity="center"
+                android:includeFontPadding="false" />
+
+            <TextView
+                android:id="@+id/settings_github_link"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/repo_link"
+                android:textColor="@color/black"
+                android:gravity="center"
+                android:includeFontPadding="false" />
 
         </LinearLayout>
-
     </ScrollView>
 
 </LinearLayout>

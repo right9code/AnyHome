@@ -14,9 +14,12 @@ object PreferencesManager {
     private const val PREF_SHOW_NAV = "pref_show_nav"
     private const val PREF_SHOW_SEARCH = "pref_show_search"
     private const val PREF_SHOW_BORDERS = "pref_show_borders"
+    private const val PREF_LABEL_SIZE = "pref_label_size"
+    private const val PREF_MONOGRAM_SHAPE = "pref_monogram_shape"
     private const val PREF_CUSTOM_FONT = "pref_custom_font"
     private const val PREF_PINNED_APPS = "pref_pinned_apps"
     private const val PREF_VOLUME_NAV = "pref_volume_nav"
+    private const val PREF_TIME_24H = "pref_time_24h"
     private const val PREF_ACTION_PAGE_TRIPLE = "pref_action_page_triple"
     private const val PREF_ACTION_PREV_LONG = "pref_action_prev_long"
     private const val PREF_ACTION_NEXT_LONG = "pref_action_next_long"
@@ -54,7 +57,7 @@ object PreferencesManager {
     }
 
     var rows: Int
-        get() = prefs.getInt(PREF_ROWS, 4)
+        get() = prefs.getInt(PREF_ROWS, 3)
         set(value) = prefs.edit().putInt(PREF_ROWS, value).apply()
 
     var cols: Int
@@ -64,6 +67,14 @@ object PreferencesManager {
     var iconMode: Int
         get() = prefs.getInt(PREF_ICON_MODE, 2)
         set(value) = prefs.edit().putInt(PREF_ICON_MODE, value).apply()
+
+    var labelSize: Int
+        get() = prefs.getInt(PREF_LABEL_SIZE, 100).coerceIn(80, 130)
+        set(value) = prefs.edit().putInt(PREF_LABEL_SIZE, value.coerceIn(80, 130)).apply()
+
+    var monogramShape: Int
+        get() = prefs.getInt(PREF_MONOGRAM_SHAPE, 0).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt(PREF_MONOGRAM_SHAPE, value.coerceIn(0, 2)).apply()
 
     fun resetIconModeIfInvalid() {
         val current = prefs.getInt(PREF_ICON_MODE, -1)
@@ -81,7 +92,7 @@ object PreferencesManager {
         set(value) = prefs.edit().putBoolean(PREF_KIOSK_ENABLED, value).apply()
 
     var showPinned: Boolean
-        get() = prefs.getBoolean(PREF_SHOW_PINNED, false)
+        get() = prefs.getBoolean(PREF_SHOW_PINNED, true)
         set(value) = prefs.edit().putBoolean(PREF_SHOW_PINNED, value).apply()
 
     var showNav: Boolean
@@ -107,6 +118,10 @@ object PreferencesManager {
     var volumeNav: Boolean
         get() = prefs.getBoolean(PREF_VOLUME_NAV, false)
         set(value) = prefs.edit().putBoolean(PREF_VOLUME_NAV, value).apply()
+
+    var time24Hour: Boolean
+        get() = prefs.getBoolean(PREF_TIME_24H, false)
+        set(value) = prefs.edit().putBoolean(PREF_TIME_24H, value).apply()
 
     var actionPageTriple: Int
         get() = prefs.getInt(PREF_ACTION_PAGE_TRIPLE, ACTION_TOGGLE_FRONTLIGHT)

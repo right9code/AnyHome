@@ -6,88 +6,449 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.right9code.anyhome.R
 import com.right9code.anyhome.data.PreferencesManager
 import com.right9code.anyhome.engine.FontManager
 import com.right9code.anyhome.engine.IconProcessor
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class SettingsActivity : Activity() {
 
-    // Launcher views
-    private lateinit var settingsVersion: TextView
-    private lateinit var settingsRows: SeekBar
-    private lateinit var settingsRowsLabel: TextView
-    private lateinit var settingsCols: SeekBar
-    private lateinit var settingsColsLabel: TextView
+    private lateinit var settingsRoot: LinearLayout
+    private lateinit var settingsBar: LinearLayout
+    private lateinit var settingsBarTitle: TextView
+    private lateinit var settingsDoneBtn: LinearLayout
+    private lateinit var settingsDoneText: TextView
+    private lateinit var settingsDoneIcon: ImageView
+    private lateinit var settingsBarLine: View
+    private lateinit var settingsScroll: ScrollView
+    private lateinit var settingsContent: LinearLayout
+
+    private lateinit var layoutHeading: LinearLayout
+    private lateinit var rowColumns: LinearLayout
+    private lateinit var rowRows: LinearLayout
+    private lateinit var rowSize: LinearLayout
+    private lateinit var colsStep: LinearLayout
+    private lateinit var rowsStep: LinearLayout
+    private lateinit var sizeStep: LinearLayout
+    private lateinit var colsMinus: ImageButton
+    private lateinit var colsValue: TextView
+    private lateinit var colsPlus: ImageButton
+    private lateinit var rowsMinus: ImageButton
+    private lateinit var rowsValue: TextView
+    private lateinit var rowsPlus: ImageButton
+    private lateinit var sizeMinus: ImageButton
+    private lateinit var sizeValue: TextView
+    private lateinit var sizePercent: TextView
+    private lateinit var sizePlus: ImageButton
+    private lateinit var iconModeLabel: TextView
+
     private lateinit var settingsIconMode: RadioGroup
     private lateinit var iconText: RadioButton
     private lateinit var iconMonogram: RadioButton
     private lateinit var iconSystem: RadioButton
+    private lateinit var settingsShape: RadioGroup
+    private lateinit var shapeCircle: RadioButton
+    private lateinit var shapeSquircle: RadioButton
+    private lateinit var shapeSquare: RadioButton
+
     private lateinit var settingsShowPinned: CheckBox
     private lateinit var settingsShowNav: CheckBox
     private lateinit var settingsShowSearch: CheckBox
+    private lateinit var settingsTime24h: CheckBox
     private lateinit var settingsShowBorders: CheckBox
     private lateinit var settingsVolumeNav: CheckBox
+
+    private lateinit var settingsPair: LinearLayout
     private lateinit var pickKioskBtn: Button
     private lateinit var pickFontBtn: Button
+    private lateinit var gestureTitle: TextView
     private lateinit var btnGesturePageTriple: Button
     private lateinit var btnGesturePrevLong: Button
     private lateinit var btnGestureNextLong: Button
     private lateinit var btnGestureTimeLong: Button
     private lateinit var btnGestureSettingsLong: Button
+    private lateinit var settingsVersion: TextView
+    private lateinit var settingsGithubLink: TextView
+
+    private val cqwUnit: Float
+        get() = resources.displayMetrics.widthPixels / 91.8f
+
+    private fun cqw(value: Float): Float = value * cqwUnit
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private fun setTextPx(view: TextView, cqwValue: Float) {
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, cqw(cqwValue))
+    }
+
+    private fun roundedBg(fill: Int, strokeColor: Int?, strokeWidthDp: Float, radiusCqw: Float): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadius = cqw(radiusCqw)
+            if (strokeColor != null) {
+                setStroke(max(1, dp(strokeWidthDp).roundToInt()), strokeColor)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PreferencesManager.init(this)
         setContentView(R.layout.activity_settings)
+        setupFullScreen()
 
         bindViews()
+        applyPreviewTheme()
         setupLauncherTab()
     }
 
+    private fun setupFullScreen() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.decorView.post {
+                window.insetsController?.let { controller ->
+                controller.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
+                    controller.systemBarsBehavior =
+                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+        }
+    }
+
     private fun bindViews() {
-        settingsVersion = findViewById(R.id.settings_version)
-        settingsRows = findViewById(R.id.settings_rows)
-        settingsRowsLabel = findViewById(R.id.settings_rows_label)
-        settingsCols = findViewById(R.id.settings_cols)
-        settingsColsLabel = findViewById(R.id.settings_cols_label)
+        settingsRoot = findViewById(R.id.settings_root)
+        settingsBar = findViewById(R.id.settings_bar)
+        settingsBarTitle = findViewById(R.id.settings_bar_title)
+        settingsDoneBtn = findViewById(R.id.settings_done_btn)
+        settingsDoneText = findViewById(R.id.settings_done_text)
+        settingsDoneIcon = findViewById(R.id.settings_done_icon)
+        settingsBarLine = findViewById(R.id.settings_bar_line)
+        settingsScroll = findViewById(R.id.settings_scroll)
+        settingsContent = findViewById(R.id.settings_content)
+
+        layoutHeading = findViewById(R.id.settings_layout_heading)
+        rowColumns = findViewById(R.id.row_columns)
+        rowRows = findViewById(R.id.row_rows)
+        rowSize = findViewById(R.id.row_size)
+        colsStep = findViewById(R.id.cols_step)
+        rowsStep = findViewById(R.id.rows_step)
+        sizeStep = findViewById(R.id.size_step)
+        colsMinus = findViewById(R.id.cols_minus)
+        colsValue = findViewById(R.id.cols_value)
+        colsPlus = findViewById(R.id.cols_plus)
+        rowsMinus = findViewById(R.id.rows_minus)
+        rowsValue = findViewById(R.id.rows_value)
+        rowsPlus = findViewById(R.id.rows_plus)
+        sizeMinus = findViewById(R.id.size_minus)
+        sizeValue = findViewById(R.id.size_value)
+        sizePercent = findViewById(R.id.size_percent)
+        sizePlus = findViewById(R.id.size_plus)
+        iconModeLabel = findViewById(R.id.icon_mode_label)
+
         settingsIconMode = findViewById(R.id.settings_icon_mode)
         iconText = findViewById(R.id.icon_text)
         iconMonogram = findViewById(R.id.icon_monogram)
         iconSystem = findViewById(R.id.icon_system)
+        settingsShape = findViewById(R.id.settings_shape)
+        shapeCircle = findViewById(R.id.shape_circle)
+        shapeSquircle = findViewById(R.id.shape_squircle)
+        shapeSquare = findViewById(R.id.shape_square)
+
         settingsShowPinned = findViewById(R.id.settings_show_pinned)
         settingsShowNav = findViewById(R.id.settings_show_nav)
         settingsShowSearch = findViewById(R.id.settings_show_search)
+        settingsTime24h = findViewById(R.id.settings_time_24h)
         settingsShowBorders = findViewById(R.id.settings_show_borders)
         settingsVolumeNav = findViewById(R.id.settings_volume_nav)
+
+        settingsPair = findViewById(R.id.settings_pair)
         pickKioskBtn = findViewById(R.id.pick_kiosk_btn)
         pickFontBtn = findViewById(R.id.pick_font_btn)
+        gestureTitle = findViewById(R.id.gesture_title)
         btnGesturePageTriple = findViewById(R.id.btn_gesture_page_triple)
         btnGesturePrevLong = findViewById(R.id.btn_gesture_prev_long)
         btnGestureNextLong = findViewById(R.id.btn_gesture_next_long)
         btnGestureTimeLong = findViewById(R.id.btn_gesture_time_long)
         btnGestureSettingsLong = findViewById(R.id.btn_gesture_settings_long)
+        settingsVersion = findViewById(R.id.settings_version)
+        settingsGithubLink = findViewById(R.id.settings_github_link)
+    }
+
+    private fun applyPreviewTheme() {
+        settingsRoot.setBackgroundColor(Color.WHITE)
+        val sidePad = cqw(4f).roundToInt()
+        settingsRoot.setPadding(sidePad, 0, sidePad, 0)
+
+        // Sticky bar
+        settingsBar.setPadding(0, cqw(4.2f).roundToInt(), 0, cqw(4.2f).roundToInt())
+        settingsBar.gravity = Gravity.CENTER_VERTICAL
+        settingsBarTitle.setTextColor(Color.BLACK)
+        settingsBarTitle.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        setTextPx(settingsBarTitle, 5f)
+        settingsBarTitle.setIncludeFontPadding(false)
+        settingsDoneBtn.minimumHeight = cqw(6f).roundToInt()
+        settingsDoneBtn.setPadding(cqw(2f).roundToInt(), 0, cqw(2f).roundToInt(), 0)
+        settingsDoneBtn.gravity = Gravity.CENTER_VERTICAL
+        settingsDoneText.setTextColor(Color.BLACK)
+        settingsDoneText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setTextPx(settingsDoneText, 3f)
+        settingsDoneText.setIncludeFontPadding(false)
+        val checkSize = cqw(4f).roundToInt()
+        settingsDoneIcon.layoutParams = LinearLayout.LayoutParams(checkSize, checkSize).apply {
+            marginStart = cqw(1.3f).roundToInt()
+        }
+        settingsDoneIcon.scaleType = ImageView.ScaleType.FIT_CENTER
+        settingsBarLine.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            max(1, dp(2f).roundToInt())
+        )
+        settingsBarLine.setBackgroundColor(Color.BLACK)
+
+        // Scroll content
+        settingsContent.setPadding(0, 0, 0, cqw(3f).roundToInt())
+
+        // Layout heading
+        (layoutHeading.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = cqw(4.2f).roundToInt()
+            bottomMargin = cqw(2.1f).roundToInt()
+            layoutHeading.layoutParams = this
+        }
+        val headingText = layoutHeading.getChildAt(0) as TextView
+        val headingLine = layoutHeading.getChildAt(1) as View
+        headingText.setTextColor(Color.BLACK)
+        headingText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setTextPx(headingText, 2.35f)
+        headingText.letterSpacing = 0.34f / 2.35f
+        headingText.isAllCaps = true
+        headingText.setIncludeFontPadding(false)
+        (headingLine.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(2f).roundToInt()
+            height = max(1, dp(1f).roundToInt())
+            headingLine.layoutParams = this
+        }
+        headingLine.setBackgroundColor(Color.BLACK)
+
+        // Stepper rows
+        setupStepperRow(rowColumns, colsStep, colsMinus, colsValue, colsPlus, false)
+        setupStepperRow(rowRows, rowsStep, rowsMinus, rowsValue, rowsPlus, false)
+        setupStepperRow(rowSize, sizeStep, sizeMinus, sizeValue, sizePlus, true)
+
+        // Icon mode
+        setTextPx(iconModeLabel, 3f)
+        iconModeLabel.setTextColor(Color.BLACK)
+        iconModeLabel.setIncludeFontPadding(false)
+        (iconModeLabel.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = cqw(1f).roundToInt()
+            iconModeLabel.layoutParams = this
+        }
+        setupRadioGroup(settingsIconMode, listOf(iconText, iconMonogram, iconSystem))
+        setupRadioGroup(settingsShape, listOf(shapeCircle, shapeSquircle, shapeSquare))
+
+        // Toggle checkboxes
+        for (cb in listOf(settingsShowPinned, settingsShowNav, settingsShowSearch, settingsShowBorders, settingsVolumeNav)) {
+            setTextPx(cb, 3f)
+            cb.setTextColor(Color.BLACK)
+            cb.minimumHeight = cqw(6f).roundToInt()
+            cb.setIncludeFontPadding(false)
+            cb.setPadding(0, 0, 0, 0)
+            cb.buttonTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+            (cb.layoutParams as LinearLayout.LayoutParams).apply {
+                topMargin = cqw(1.3f).roundToInt()
+                bottomMargin = cqw(1.3f).roundToInt()
+                cb.layoutParams = this
+            }
+        }
+
+        // Select Home App / Pick Font File pair
+        (settingsPair.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = 0
+            bottomMargin = 0
+            settingsPair.layoutParams = this
+        }
+        setupPairButton(pickKioskBtn)
+        setupPairButton(pickFontBtn)
+        (pickFontBtn.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(1.4f).roundToInt()
+            pickFontBtn.layoutParams = this
+        }
+
+        // Gesture section
+        (gestureTitle.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = cqw(4f).roundToInt()
+            bottomMargin = cqw(2f).roundToInt()
+            gestureTitle.layoutParams = this
+        }
+        gestureTitle.setTextColor(Color.BLACK)
+        gestureTitle.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setTextPx(gestureTitle, 3f)
+        gestureTitle.setIncludeFontPadding(false)
+
+        for (btn in listOf(
+            btnGesturePageTriple, btnGesturePrevLong, btnGestureNextLong, btnGestureTimeLong, btnGestureSettingsLong
+        )) {
+            setupBindingButton(btn)
+        }
+
+        // Footer version + link
+        (settingsVersion.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = cqw(4f).roundToInt()
+            bottomMargin = cqw(2f).roundToInt()
+            settingsVersion.layoutParams = this
+        }
+        setTextPx(settingsVersion, 2.5f)
+        settingsVersion.setTextColor(Color.BLACK)
+        settingsVersion.gravity = Gravity.CENTER
+        settingsVersion.setIncludeFontPadding(false)
+
+        (settingsGithubLink.layoutParams as LinearLayout.LayoutParams).apply {
+            bottomMargin = cqw(1f).roundToInt()
+            settingsGithubLink.layoutParams = this
+        }
+        setTextPx(settingsGithubLink, 2.5f)
+        settingsGithubLink.setTextColor(Color.BLACK)
+        settingsGithubLink.gravity = Gravity.CENTER
+        settingsGithubLink.setIncludeFontPadding(false)
+    }
+
+    private fun setupStepperRow(
+        row: LinearLayout,
+        step: LinearLayout,
+        minus: ImageButton,
+        value: TextView,
+        plus: ImageButton,
+        withPercent: Boolean
+    ) {
+        row.minimumHeight = cqw(9f).roundToInt()
+        row.gravity = Gravity.CENTER_VERTICAL
+        val label = row.getChildAt(0) as TextView
+        setTextPx(label, 3f)
+        label.setTextColor(Color.BLACK)
+        label.setIncludeFontPadding(false)
+
+        val stepHeight = cqw(7f).roundToInt()
+        step.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            stepHeight
+        )
+        step.setBackground(roundedBg(Color.WHITE, Color.BLACK, 1.5f, 1f))
+        step.gravity = Gravity.CENTER_VERTICAL
+
+        val btnWidth = cqw(8f).roundToInt()
+        val iconPad = cqw(2f).roundToInt()
+        for (btn in listOf(minus, plus)) {
+            btn.layoutParams = LinearLayout.LayoutParams(btnWidth, LinearLayout.LayoutParams.MATCH_PARENT)
+            btn.scaleType = ImageView.ScaleType.FIT_CENTER
+            btn.setPadding(iconPad, iconPad, iconPad, iconPad)
+        }
+        value.layoutParams = LinearLayout.LayoutParams(cqw(9.9f).roundToInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        value.gravity = Gravity.CENTER
+        value.setTextColor(Color.BLACK)
+        setTextPx(value, 3f)
+        value.setIncludeFontPadding(false)
+        if (withPercent) {
+            val percent = findViewById<TextView>(R.id.size_percent)
+            percent.setTextColor(Color.BLACK)
+            setTextPx(percent, 3f)
+            percent.setIncludeFontPadding(false)
+            percent.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = cqw(0.6f).roundToInt()
+            }
+        }
+    }
+
+    private fun setupRadioGroup(group: RadioGroup, radios: List<RadioButton>) {
+        group.setPadding(0, 0, 0, 0)
+        for (rb in radios) {
+            rb.setTextColor(Color.BLACK)
+            setTextPx(rb, 3f)
+            rb.setIncludeFontPadding(false)
+            rb.buttonTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+            rb.minimumHeight = cqw(6f).roundToInt()
+            rb.setPadding(0, 0, 0, 0)
+            (rb.layoutParams as LinearLayout.LayoutParams).apply {
+                topMargin = cqw(1.8f).roundToInt()
+                bottomMargin = cqw(1.8f).roundToInt()
+                rb.layoutParams = this
+            }
+        }
+    }
+
+    private fun setupPairButton(btn: Button) {
+        btn.isAllCaps = false
+        btn.stateListAnimator = null
+        btn.gravity = Gravity.CENTER
+        btn.setTextColor(Color.BLACK)
+        btn.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setTextPx(btn, 2.7f)
+        btn.setIncludeFontPadding(false)
+        btn.minWidth = 0
+        btn.minHeight = 0
+        btn.layoutParams = LinearLayout.LayoutParams(0, cqw(10f).roundToInt(), 1f)
+        btn.setPadding(cqw(1.4f).roundToInt(), 0, cqw(1.4f).roundToInt(), 0)
+        btn.background = roundedBg(Color.WHITE, Color.BLACK, 1.5f, 1f)
+    }
+
+    private fun setupBindingButton(btn: Button) {
+        btn.isAllCaps = false
+        btn.stateListAnimator = null
+        btn.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        btn.setTextColor(Color.BLACK)
+        btn.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setTextPx(btn, 2.7f)
+        btn.setIncludeFontPadding(false)
+        btn.minWidth = 0
+        btn.minHeight = 0
+        btn.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            cqw(9.6f).roundToInt()
+        ).apply {
+            topMargin = cqw(1f).roundToInt()
+            bottomMargin = cqw(1f).roundToInt()
+        }
+        btn.setPadding(cqw(1.4f).roundToInt(), 0, cqw(1.4f).roundToInt(), 0)
+        btn.background = roundedBg(Color.WHITE, Color.BLACK, 1.5f, 1f)
     }
 
     private fun setupLauncherTab() {
-        settingsVersion.text = getString(R.string.version, getVersionName())
+        settingsVersion.text = "AnyHome v0.0.4-alpha • by right9code"
+        pickKioskBtn.text = getAppLabel(PreferencesManager.kioskPackage)?.let { "Home: $it" } ?: "Select Home App"
 
-        val githubLink = findViewById<TextView>(R.id.settings_github_link)
-        githubLink.setOnClickListener {
+        settingsGithubLink.setOnClickListener {
             try {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/right9code/AnyHome/releases"))
                 startActivity(intent)
@@ -96,45 +457,66 @@ class SettingsActivity : Activity() {
             }
         }
 
-        settingsRows.progress = PreferencesManager.rows - 1
-        settingsRowsLabel.text = getString(R.string.pref_rows, PreferencesManager.rows)
+        updateStepperValues()
 
-        settingsCols.progress = PreferencesManager.cols - 1
-        settingsColsLabel.text = getString(R.string.pref_cols, PreferencesManager.cols)
+        when (PreferencesManager.monogramShape) {
+            1 -> shapeSquircle.isChecked = true
+            2 -> shapeSquare.isChecked = true
+            else -> shapeCircle.isChecked = true
+        }
 
         when (PreferencesManager.iconMode) {
             0 -> iconText.isChecked = true
             1 -> iconMonogram.isChecked = true
             2 -> iconSystem.isChecked = true
         }
+        settingsShape.visibility = if (PreferencesManager.iconMode == 1) View.VISIBLE else View.GONE
 
         settingsShowPinned.isChecked = PreferencesManager.showPinned
         settingsShowNav.isChecked = PreferencesManager.showNav
         settingsShowSearch.isChecked = PreferencesManager.showSearch
+        settingsTime24h.isChecked = PreferencesManager.time24Hour
         settingsShowBorders.isChecked = PreferencesManager.showBorders
         settingsVolumeNav.isChecked = PreferencesManager.volumeNav
 
         setupGestureButtons()
 
-        settingsRows.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val value = progress + 1
-                PreferencesManager.rows = value
-                settingsRowsLabel.text = getString(R.string.pref_rows, value)
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        settingsDoneBtn.setOnClickListener {
+            finish()
+        }
 
-        settingsCols.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val value = progress + 1
-                PreferencesManager.cols = value
-                settingsColsLabel.text = getString(R.string.pref_cols, value)
+        colsMinus.setOnClickListener {
+            PreferencesManager.cols = (PreferencesManager.cols - 1).coerceIn(1, 5)
+            updateStepperValues()
+        }
+        colsPlus.setOnClickListener {
+            PreferencesManager.cols = (PreferencesManager.cols + 1).coerceIn(1, 5)
+            updateStepperValues()
+        }
+        rowsMinus.setOnClickListener {
+            PreferencesManager.rows = (PreferencesManager.rows - 1).coerceIn(1, 8)
+            updateStepperValues()
+        }
+        rowsPlus.setOnClickListener {
+            PreferencesManager.rows = (PreferencesManager.rows + 1).coerceIn(1, 8)
+            updateStepperValues()
+        }
+        sizeMinus.setOnClickListener {
+            PreferencesManager.labelSize = (PreferencesManager.labelSize - 10).coerceIn(80, 130)
+            updateStepperValues()
+        }
+        sizePlus.setOnClickListener {
+            PreferencesManager.labelSize = (PreferencesManager.labelSize + 10).coerceIn(80, 130)
+            updateStepperValues()
+        }
+
+        settingsShape.setOnCheckedChangeListener { _, checkedId ->
+            when (checkedId) {
+                R.id.shape_squircle -> PreferencesManager.monogramShape = 1
+                R.id.shape_square -> PreferencesManager.monogramShape = 2
+                else -> PreferencesManager.monogramShape = 0
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        }
 
         settingsIconMode.setOnCheckedChangeListener { _, checkedId ->
             when (checkedId) {
@@ -142,6 +524,7 @@ class SettingsActivity : Activity() {
                 R.id.icon_monogram -> PreferencesManager.iconMode = 1
                 R.id.icon_system -> PreferencesManager.iconMode = 2
             }
+            settingsShape.visibility = if (PreferencesManager.iconMode == 1) View.VISIBLE else View.GONE
         }
 
         settingsShowPinned.setOnCheckedChangeListener { _, isChecked ->
@@ -152,6 +535,9 @@ class SettingsActivity : Activity() {
         }
         settingsShowSearch.setOnCheckedChangeListener { _, isChecked ->
             PreferencesManager.showSearch = isChecked
+        }
+        settingsTime24h.setOnCheckedChangeListener { _, isChecked ->
+            PreferencesManager.time24Hour = isChecked
         }
         settingsShowBorders.setOnCheckedChangeListener { _, isChecked ->
             PreferencesManager.showBorders = isChecked
@@ -176,6 +562,12 @@ class SettingsActivity : Activity() {
         if (intent.getBooleanExtra("EXTRA_PICK_KIOSK", false)) {
             showKioskPicker()
         }
+    }
+
+    private fun updateStepperValues() {
+        colsValue.text = PreferencesManager.cols.toString()
+        rowsValue.text = PreferencesManager.rows.toString()
+        sizeValue.text = PreferencesManager.labelSize.toString()
     }
 
     private fun showKioskPicker() {
@@ -217,6 +609,7 @@ class SettingsActivity : Activity() {
         }
 
         val scrollView = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
@@ -468,6 +861,7 @@ class SettingsActivity : Activity() {
         }
 
         val scrollView = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
@@ -524,13 +918,5 @@ class SettingsActivity : Activity() {
     companion object {
         const val REQUEST_KIOSK_PICK = 1001
         const val REQUEST_FONT_PICK = 1002
-    }
-
-    private fun getVersionName(): String {
-        return try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
-        } catch (e: Exception) {
-            "1.0.0"
-        }
     }
 }

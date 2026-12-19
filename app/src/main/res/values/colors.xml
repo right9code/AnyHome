@@ -2,4 +2,10 @@
 <resources>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
+    <color name="panel_bg">#FF171717</color>
+    <color name="panel_fg">#FFFFFFFF</color>
+    <color name="accent">#FFC4EF94</color>
+    <color name="text_on_panel">#FFFFFFFF</color>
+    <color name="text_on_panel_dim">#FFB1B9B3</color>
+    <color name="line">#FF414843</color>
 </resources>

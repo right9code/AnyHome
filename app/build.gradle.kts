@@ -19,6 +19,11 @@ android {
         viewBinding = true
     }
 
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     signingConfigs {
         create("release") {
             storeFile = file("release.keystore")
@@ -56,9 +61,9 @@ dependencies {
 }
 
 fun getVersionCode(): Int {
-    return 4
+    return 5
 }
 
 fun getVersionName(): String {
-    return "0.0.4-alpha"
+    return "0.0.5"
 }

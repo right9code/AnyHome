@@ -1,7 +1,6 @@
 package com.right9code.anyhome
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,20 +8,31 @@ import android.content.pm.ResolveInfo
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
-import android.net.Uri
-import android.os.Process
 import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Process
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.TypedValue
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
@@ -30,9 +40,10 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.right9code.anyhome.data.PreferencesManager
 import com.right9code.anyhome.engine.FontManager
 import com.right9code.anyhome.engine.FrontlightController
@@ -40,26 +51,43 @@ import com.right9code.anyhome.engine.IconProcessor
 import com.right9code.anyhome.engine.Page
 import com.right9code.anyhome.engine.PagedAppViewManager
 import com.right9code.anyhome.ui.SettingsActivity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
-import kotlin.math.pow
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
 
+    private lateinit var screenRoot: FrameLayout
     private lateinit var root: LinearLayout
     private lateinit var header: LinearLayout
     private lateinit var time: TextView
     private lateinit var date: TextView
     private lateinit var battery: TextView
+    private lateinit var wifiIcon: ImageView
+    private lateinit var batteryIcon: ImageView
     private lateinit var settingsBtn: ImageButton
+    private lateinit var pinnedScroll: ScrollView
     private lateinit var pinnedContainer: LinearLayout
+    private lateinit var pinnedHeadingRow: LinearLayout
+    private lateinit var pinnedHeading: TextView
+    private lateinit var pinnedHeadingLine: View
+    private lateinit var appsHeadingRow: LinearLayout
+    private lateinit var appsHeading: TextView
+    private lateinit var appsHeadingLine: View
     private lateinit var searchContainer: LinearLayout
     private lateinit var searchEdit: EditText
+    private lateinit var searchIcon: ImageView
+    private lateinit var searchClear: ImageButton
     private lateinit var gridContainer: LinearLayout
     private lateinit var navBar: LinearLayout
-    private lateinit var prevBtn: Button
-    private lateinit var nextBtn: Button
+    private lateinit var navRow: LinearLayout
+    private lateinit var prevBtn: ImageButton
+    private lateinit var nextBtn: ImageButton
     private lateinit var pageLabel: TextView
 
     private var allApps: List<ResolveInfo> = emptyList()
@@ -71,7 +99,31 @@ class MainActivity : Activity() {
     private var homeTapCount = 0
     private val handler = Handler(Looper.getMainLooper())
     private val pinnedApps = mutableSetOf<String>()
-    private var hudToast: Toast? = null
+    private var appOptionsOverlay: View? = null
+    private var toastView: TextView? = null
+    private var lightHudView: LinearLayout? = null
+    private var lightHudText: TextView? = null
+    private var lightHudIcon: ImageView? = null
+    private var lightHudBar: View? = null
+    private var lightHudBarMaxWidth = 0
+    private var sliderDragging = false
+    private var sliderDragOccurred = false
+    private var sliderSideWarm = false
+    private var sliderStartLevel = 0
+    private var sliderAnchorY = 0f
+    private var sliderLastTarget = -1
+    private var warmBoundaryHit = false
+    private var coldBoundaryHit = false
+    private var tripleTapCooldownUntil = 0L
+    private var expectSettingsReturn = false
+    private val disabledChevronColor = Color.rgb(158, 158, 158)
+    private val hideToastRunnable = Runnable {
+        toastView?.let { screenRoot.removeView(it) }
+        toastView = null
+    }
+    private val hideLightHudRunnable = Runnable {
+        lightHudView?.visibility = View.GONE
+    }
 
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleDetector: ScaleGestureDetector
@@ -84,21 +136,35 @@ class MainActivity : Activity() {
         FrontlightController.init(this)
         setContentView(R.layout.activity_main)
 
+        screenRoot = findViewById(R.id.screen_root)
         root = findViewById(R.id.root)
         header = findViewById(R.id.header)
         time = findViewById(R.id.time)
         date = findViewById(R.id.date)
         battery = findViewById(R.id.battery)
+        wifiIcon = findViewById(R.id.wifi_icon)
+        batteryIcon = findViewById(R.id.battery_icon)
         settingsBtn = findViewById(R.id.settings_btn)
+        pinnedScroll = findViewById(R.id.pinned_scroll)
         pinnedContainer = findViewById(R.id.pinned_container)
+        pinnedHeadingRow = findViewById(R.id.pinned_heading_row)
+        pinnedHeading = findViewById(R.id.pinned_heading)
+        pinnedHeadingLine = findViewById(R.id.pinned_heading_line)
+        appsHeadingRow = findViewById(R.id.apps_heading_row)
+        appsHeading = findViewById(R.id.apps_heading)
+        appsHeadingLine = findViewById(R.id.apps_heading_line)
         searchContainer = findViewById(R.id.search_container)
         searchEdit = findViewById(R.id.search_edit)
+        searchIcon = findViewById(R.id.search_icon)
+        searchClear = findViewById(R.id.search_clear)
         gridContainer = findViewById(R.id.grid_container)
         navBar = findViewById(R.id.nav_bar)
+        navRow = findViewById(R.id.nav_row)
         prevBtn = findViewById(R.id.prev_btn)
         nextBtn = findViewById(R.id.next_btn)
         pageLabel = findViewById(R.id.page_label)
 
+        applyPreviewTheme()
         setupFullScreen()
 
         loadApps()
@@ -108,7 +174,181 @@ class MainActivity : Activity() {
         applySettings()
         recalcPages()
         renderPage()
+        screenRoot.post {
+            val w = resources.displayMetrics.widthPixels
+            val h = resources.displayMetrics.heightPixels
+            val activeTop = (h * 0.125f).roundToInt()
+            val activeBottom = (h * 0.875f).roundToInt()
+            val edge = dpToPx(76).roundToInt()
+            val rects = listOf(
+                Rect(0, activeTop, edge, activeBottom),
+                Rect(w - edge, activeTop, w, activeBottom)
+            )
+            ViewCompat.setSystemGestureExclusionRects(screenRoot, rects)
+        }
         Log.d("AnyHome", "onCreate complete apps=${allApps.size} pages=${pages.size}")
+    }
+
+    private val cqwUnit: Float
+        get() = resources.displayMetrics.widthPixels / 91.8f
+
+    private fun cqw(value: Float): Float = value * cqwUnit
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private fun setTextPx(view: TextView, cqwValue: Float) {
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, cqw(cqwValue))
+    }
+
+    private fun weight600(): Typeface {
+        return if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(Typeface.create("sans-serif", Typeface.NORMAL), 600, false)
+        } else {
+            Typeface.create("sans-serif", Typeface.BOLD)
+        }
+    }
+
+    private fun roundedBg(fill: Int, strokeColor: Int?, strokeWidthDp: Float, radiusCqw: Float): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadius = cqw(radiusCqw)
+            if (strokeColor != null) {
+                setStroke(max(1, dp(strokeWidthDp).roundToInt()), strokeColor)
+            }
+        }
+    }
+
+    private fun applyPreviewTheme() {
+        screenRoot.setBackgroundColor(Color.WHITE)
+        root.setBackgroundColor(Color.WHITE)
+        root.setPadding(
+            cqw(2.5f).roundToInt(),
+            cqw(4.5f).roundToInt(),
+            cqw(2.5f).roundToInt(),
+            cqw(4.5f).roundToInt()
+        )
+
+        val side = cqw(2f).roundToInt()
+
+        // Header: clock + date on the left, status icons + gear on the right
+        (header.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(side, 0, side, 0)
+            header.layoutParams = this
+        }
+        setTextPx(time, 8.4f)
+        time.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        time.letterSpacing = -0.45f / 8.4f
+        time.setIncludeFontPadding(false)
+        time.setTextColor(Color.BLACK)
+        setTextPx(date, 2.8f)
+        date.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        date.setIncludeFontPadding(false)
+        date.setLineSpacing(0f, 1.1f)
+        date.setTextColor(Color.BLACK)
+        (date.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(1.6f).roundToInt()
+            date.layoutParams = this
+        }
+        val statusIconSize = cqw(4.3f).roundToInt()
+        wifiIcon.layoutParams = LinearLayout.LayoutParams(statusIconSize, statusIconSize)
+        batteryIcon.layoutParams = LinearLayout.LayoutParams(statusIconSize, statusIconSize)
+        setTextPx(battery, 2.8f)
+        battery.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        battery.setIncludeFontPadding(false)
+        battery.setTextColor(Color.BLACK)
+        (battery.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(1.3f).roundToInt()
+            battery.layoutParams = this
+        }
+        (batteryIcon.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(1.3f).roundToInt()
+            batteryIcon.layoutParams = this
+        }
+        settingsBtn.layoutParams = LinearLayout.LayoutParams(cqw(5f).roundToInt(), cqw(6f).roundToInt()).apply {
+            marginStart = cqw(2.8f).roundToInt()
+        }
+        settingsBtn.scaleType = ImageView.ScaleType.FIT_CENTER
+        settingsBtn.setPadding(0, 0, 0, 0)
+
+        // Search box
+        (searchContainer.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(side, cqw(4f).roundToInt(), side, 0)
+            height = cqw(8.4f).roundToInt()
+            searchContainer.layoutParams = this
+        }
+        searchContainer.setPadding(cqw(2.5f).roundToInt(), 0, cqw(2.5f).roundToInt(), 0)
+        searchContainer.gravity = Gravity.CENTER_VERTICAL
+        searchContainer.background = roundedBg(Color.WHITE, Color.BLACK, 1.5f, 1.5f)
+        val searchIconSize = cqw(4.3f).roundToInt()
+        searchIcon.layoutParams = LinearLayout.LayoutParams(searchIconSize, searchIconSize)
+        setTextPx(searchEdit, 2.8f)
+        searchEdit.setTextColor(Color.BLACK)
+        searchEdit.setHintTextColor(Color.BLACK)
+        searchEdit.setBackgroundResource(0)
+        searchEdit.setPadding(0, 0, 0, 0)
+        searchEdit.minHeight = 0
+        searchEdit.setIncludeFontPadding(false)
+        (searchEdit.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(2f).roundToInt()
+            searchEdit.layoutParams = this
+        }
+        searchClear.layoutParams = LinearLayout.LayoutParams(searchIconSize, searchIconSize).apply {
+            marginStart = cqw(2f).roundToInt()
+        }
+        searchClear.scaleType = ImageView.ScaleType.FIT_CENTER
+        searchClear.setPadding(0, 0, 0, 0)
+
+        // Section headings
+        setupHeading(pinnedHeading, pinnedHeadingLine, pinnedHeadingRow, side)
+        setupHeading(appsHeading, appsHeadingLine, appsHeadingRow, side)
+
+        (pinnedScroll.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(side, 0, side, 0)
+            pinnedScroll.layoutParams = this
+        }
+        gridContainer.setPadding(0, 0, 0, 0)
+
+        // Navigation bar
+        (navBar.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(side, 0, side, 0)
+            height = cqw(9f).roundToInt()
+            navBar.layoutParams = this
+        }
+        val navLine = findViewById<View>(R.id.nav_top_line)
+        navLine.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, max(1, dp(1.5f).roundToInt()))
+        navRow.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        navRow.setPadding(0, cqw(2.5f).roundToInt(), 0, 0)
+        navRow.gravity = Gravity.CENTER_VERTICAL
+        val navButtonWidth = cqw(10f).roundToInt()
+        prevBtn.layoutParams = LinearLayout.LayoutParams(navButtonWidth, LinearLayout.LayoutParams.MATCH_PARENT)
+        nextBtn.layoutParams = LinearLayout.LayoutParams(navButtonWidth, LinearLayout.LayoutParams.MATCH_PARENT)
+        prevBtn.scaleType = ImageView.ScaleType.FIT_CENTER
+        nextBtn.scaleType = ImageView.ScaleType.FIT_CENTER
+        prevBtn.setPadding(0, 0, 0, 0)
+        nextBtn.setPadding(0, 0, 0, 0)
+        setTextPx(pageLabel, 2.8f)
+        pageLabel.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        pageLabel.setIncludeFontPadding(false)
+    }
+
+    private fun setupHeading(heading: TextView, line: View, row: LinearLayout, side: Int) {
+        (row.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(side, cqw(4.2f).roundToInt(), side, cqw(2.1f).roundToInt())
+            row.layoutParams = this
+        }
+        setTextPx(heading, 2.35f)
+        heading.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        heading.letterSpacing = 0.34f / 2.35f
+        heading.isAllCaps = true
+        heading.setTextColor(Color.BLACK)
+        heading.setIncludeFontPadding(false)
+        (line.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = cqw(2f).roundToInt()
+            height = max(1, dp(1f).roundToInt())
+            line.layoutParams = this
+        }
+        line.setBackgroundColor(Color.BLACK)
     }
 
     override fun onDestroy() {
@@ -200,7 +440,7 @@ class MainActivity : Activity() {
         registerReceiver(headerReceiver, filter)
 
         settingsBtn.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            openSettings()
         }
         settingsBtn.setOnLongClickListener {
             executeAction(PreferencesManager.actionSettingsLong, PreferencesManager.actionSettingsLongPkg)
@@ -220,11 +460,13 @@ class MainActivity : Activity() {
     }
 
     private fun updateTimeAndDate() {
-        val now = java.util.Calendar.getInstance()
-        val timeFormat = android.text.format.DateFormat.getTimeFormat(this)
-        val dateFormat = android.text.format.DateFormat.getMediumDateFormat(this)
-        time.text = timeFormat.format(now.time)
-        date.text = dateFormat.format(now.time)
+        val now = Date()
+        val timePattern = if (PreferencesManager.time24Hour) "HH:mm" else "h:mm a"
+        time.text = SimpleDateFormat(timePattern, Locale.US).format(now)
+        val locale = Locale.ENGLISH
+        val weekday = SimpleDateFormat("EEEE", locale).format(now)
+        val dayMonth = SimpleDateFormat("d MMMM", locale).format(now)
+        date.text = "$weekday\n$dayMonth"
     }
 
     private var lastBatteryPct: Int = 0
@@ -241,11 +483,7 @@ class MainActivity : Activity() {
         lastBatteryPct = batteryPct
         lastCharging = charging
 
-        battery.text = if (charging) {
-            "${batteryPct}% AC"
-        } else {
-            "$batteryPct%"
-        }
+        battery.text = "${batteryPct}%"
     }
 
     private val headerReceiver = object : android.content.BroadcastReceiver() {
@@ -263,6 +501,12 @@ class MainActivity : Activity() {
         gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
                 // Accept the stream so GestureDetector can recognize a later fling.
+                sliderDragging = false
+                sliderDragOccurred = false
+                sliderSideWarm = false
+                sliderLastTarget = -1
+                warmBoundaryHit = false
+                coldBoundaryHit = false
                 return true
             }
 
@@ -280,6 +524,61 @@ class MainActivity : Activity() {
                     return true
                 }
                 return false
+            }
+
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                val startX = e1?.rawX ?: return false
+                val startY = e1?.rawY ?: return false
+                val width = resources.displayMetrics.widthPixels.toFloat()
+                val height = resources.displayMetrics.heightPixels.toFloat()
+                val insets = ViewCompat.getRootWindowInsets(screenRoot)?.getInsets(WindowInsetsCompat.Type.systemGestures())
+                val sysLeft = insets?.left ?: 0
+                val sysRight = insets?.right ?: 0
+                val leftEdge = max(dpToPx(76), sysLeft + dpToPx(48))
+                val rightEdge = max(dpToPx(76), sysRight + dpToPx(48))
+                // Keep the active band in the middle 3/4 of the screen so the
+                // top/bottom areas (status-bar peek, nav bar) don't trigger it.
+                val activeTop = height * 0.125f
+                val activeBottom = height * 0.875f
+                if (startY < activeTop || startY > activeBottom) return false
+                val warm = startX >= width - rightEdge
+                if (!warm && startX > leftEdge) return false
+                // Ignore tiny initial movement so accidental nudges do nothing.
+                val totalTravel = abs(e2.rawY - startY)
+                if (totalTravel < dpToPx(10)) return true
+                // Axis-lock: only claim vertical drags; let horizontal swipes page.
+                val horizontalTravel = abs(e2.rawX - startX)
+                if (!sliderDragging && totalTravel <= horizontalTravel * 1.3f) return false
+                // Enter drag state and snapshot the starting level once.
+                if (!sliderDragging) {
+                    sliderDragging = true
+                    sliderDragOccurred = true
+                    sliderSideWarm = warm
+                    sliderAnchorY = startY
+                    sliderStartLevel = if (warm) FrontlightController.currentWarm else FrontlightController.currentCold
+                    sliderLastTarget = sliderStartLevel
+                }
+                // Full 0..255 range over ~55% of the screen height (one-handed thumb reach).
+                val deltaPx = sliderAnchorY - e2.rawY // positive when finger moves up
+                val deltaLevel = (deltaPx / (height * 0.55f) * FrontlightController.MAX_VALUE)
+                val target = (sliderStartLevel + deltaLevel).roundToInt().coerceIn(0, FrontlightController.MAX_VALUE)
+                if (target == sliderLastTarget) {
+                    showLightHud(if (warm) "Warm" else "Cool", pct(target), warm)
+                    return true
+                }
+                sliderLastTarget = target
+                if (warm) {
+                    FrontlightController.setWarm(this@MainActivity, target)
+                    val v = FrontlightController.currentWarm
+                    showLightHud("Warm", pct(v), true)
+                    handleLightBoundary(v, true)
+                } else {
+                    FrontlightController.setCold(this@MainActivity, target)
+                    val v = FrontlightController.currentCold
+                    showLightHud("Cool", pct(v), false)
+                    handleLightBoundary(v, false)
+                }
+                return true
             }
 
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
@@ -301,29 +600,9 @@ class MainActivity : Activity() {
                         return false
                     }
 
-                    // Left edge swipe (Cold Light ❄️)
-                    if (startX <= edgeMargin && startY >= topSafeZone) {
-                        val ratio = (abs(dy) / screenHeight).coerceIn(0.04f, 1.0f)
-                        val step = (255 * (ratio.toDouble().pow(1.3))).roundToInt().coerceIn(2, 255)
-                        val delta = if (dy < 0) step else -step
-                        val newVal = FrontlightController.adjustCold(this@MainActivity, delta)
-                        val pct = Math.round((newVal / 255.0f) * 100)
-                        val deltaStr = if (delta > 0) "+$delta" else "$delta"
-                        showLightHud("❄️ Cool: $newVal/255 ($pct%) [Δ$deltaStr]")
-                        return true
-                    }
-
-                    // Right edge swipe (Warm Light 🔥)
-                    if (startX >= screenWidth - edgeMargin && startY >= topSafeZone) {
-                        val ratio = (abs(dy) / screenHeight).coerceIn(0.04f, 1.0f)
-                        val step = (255 * (ratio.toDouble().pow(1.3))).roundToInt().coerceIn(2, 255)
-                        val delta = if (dy < 0) step else -step
-                        val newVal = FrontlightController.adjustWarm(this@MainActivity, delta)
-                        val pct = Math.round((newVal / 255.0f) * 100)
-                        val deltaStr = if (delta > 0) "+$delta" else "$delta"
-                        showLightHud("🔥 Warm: $newVal/255 ($pct%) [Δ$deltaStr]")
-                        return true
-                    }
+                    // Edge vertical drags are handled continuously in onScroll,
+                    // so let the stream through instead of stepping again here.
+                    if (startX <= edgeMargin || startX >= screenWidth - edgeMargin) return false
 
                     // Center swipes or swipes starting from middle
                     if (dy < 0) swipeUp() else swipeDown()
@@ -345,7 +624,7 @@ class MainActivity : Activity() {
         scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 if (detector.scaleFactor < 0.7f) {
-                    startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+                    openSettings()
                     return true
                 }
                 return false
@@ -355,27 +634,6 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        // Handle triple-tap detection directly in navBar for page label
-        if (navBar.visibility == View.VISIBLE && event.action == MotionEvent.ACTION_UP) {
-            val pageLoc = IntArray(2)
-            pageLabel.getLocationOnScreen(pageLoc)
-            if (event.rawX >= pageLoc[0] && event.rawX <= pageLoc[0] + pageLabel.width &&
-                event.rawY >= pageLoc[1] && event.rawY <= pageLoc[1] + pageLabel.height) {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastPageTapTime < 650) {
-                    pageTapCount++
-                } else {
-                    pageTapCount = 1
-                }
-                lastPageTapTime = now
-                if (pageTapCount >= 3) {
-                    pageTapCount = 0
-                    executeAction(PreferencesManager.actionPageTriple, PreferencesManager.actionPageTriplePkg)
-                    return true
-                }
-            }
-        }
-
         // Exclude header and navBar from GestureDetector interception so buttons get direct click/long-click events
         val navLoc = IntArray(2)
         navBar.getLocationOnScreen(navLoc)
@@ -391,6 +649,18 @@ class MainActivity : Activity() {
 
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            val consumedDrag = sliderDragOccurred
+            if (sliderDragging) {
+                sliderDragging = false
+                handler.removeCallbacks(hideLightHudRunnable)
+                handler.postDelayed(hideLightHudRunnable, 1800L)
+            }
+            sliderDragOccurred = false
+            if (consumedDrag) {
+                return true
+            }
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -419,11 +689,7 @@ class MainActivity : Activity() {
         when (actionId) {
             PreferencesManager.ACTION_TOGGLE_FRONTLIGHT -> {
                 val isOn = FrontlightController.toggleLight(this)
-                if (isOn) {
-                    showLightHud("💡 Frontlight: ON (${FrontlightController.currentCold}/${FrontlightController.currentWarm})")
-                } else {
-                    showLightHud("🌑 Frontlight: OFF")
-                }
+                showToast(if (isOn) "Frontlight: ON" else "Frontlight: OFF")
             }
             PreferencesManager.ACTION_NOTIFICATION_SHADE -> {
                 openNotifications()
@@ -448,7 +714,7 @@ class MainActivity : Activity() {
                             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                             startActivity(launchIntent)
                         } else {
-                            Toast.makeText(this, "App not found", Toast.LENGTH_SHORT).show()
+                            showToast("App not found")
                         }
                     } catch (e: Exception) {
                         Log.e("AnyHome", "Failed to launch $appPkg", e)
@@ -459,7 +725,7 @@ class MainActivity : Activity() {
                 triggerEInkRefresh()
             }
             PreferencesManager.ACTION_LAUNCHER_SETTINGS -> {
-                startActivity(Intent(this, SettingsActivity::class.java))
+                openSettings()
             }
         }
     }
@@ -482,7 +748,8 @@ class MainActivity : Activity() {
 
         pageLabel.setOnClickListener {
             val now = SystemClock.elapsedRealtime()
-            if (now - lastPageTapTime < 650) {
+            if (now < tripleTapCooldownUntil) return@setOnClickListener
+            if (now - lastPageTapTime < 700) {
                 pageTapCount++
             } else {
                 pageTapCount = 1
@@ -492,8 +759,14 @@ class MainActivity : Activity() {
 
             if (pageTapCount >= 3) {
                 pageTapCount = 0
+                lastPageTapTime = 0L
+                tripleTapCooldownUntil = now + 250
                 executeAction(PreferencesManager.actionPageTriple, PreferencesManager.actionPageTriplePkg)
             }
+        }
+
+        searchClear.setOnClickListener {
+            searchEdit.setText("")
         }
 
         searchEdit.addTextChangedListener(object : android.text.TextWatcher {
@@ -505,6 +778,7 @@ class MainActivity : Activity() {
                     currentPage = 1
                 } else {
                     recalcPages()
+                    currentPage = 1
                 }
                 renderPage()
             }
@@ -516,7 +790,6 @@ class MainActivity : Activity() {
     private fun applySettings() {
         searchContainer.visibility = if (PreferencesManager.showSearch) View.VISIBLE else View.GONE
         navBar.visibility = if (PreferencesManager.showNav) View.VISIBLE else View.GONE
-        pinnedContainer.visibility = if (PreferencesManager.showPinned) View.VISIBLE else View.GONE
         pinnedApps.clear()
         pinnedApps.addAll(PreferencesManager.pinnedApps)
         renderPinnedApps()
@@ -526,10 +799,26 @@ class MainActivity : Activity() {
         pages = PagedAppViewManager.chunkIntoPages(allApps, PreferencesManager.rows, PreferencesManager.cols)
     }
 
+    private fun launchApp(app: ResolveInfo) {
+        val launchIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            component = ComponentName(app.activityInfo.packageName, app.activityInfo.name)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        startActivity(launchIntent)
+    }
+
     private fun renderPage() {
+        val filtering = searchEdit.text.isNotEmpty()
+        appsHeading.text = if (filtering) "Search results" else "All apps"
+        searchClear.visibility = if (filtering) View.VISIBLE else View.GONE
+        renderPinnedApps()
+
         gridContainer.removeAllViews()
         if (pages.isEmpty()) {
-            pageLabel.text = "Page 0 / 0"
+            pageLabel.text = "0 results"
+            setChevronDim(prevBtn, true)
+            setChevronDim(nextBtn, true)
             return
         }
         val pageIndex = currentPage - 1
@@ -541,11 +830,22 @@ class MainActivity : Activity() {
         val page = pages[pageIndex]
         val pageTotal = pages.size
         pageLabel.text = getString(R.string.page, currentPage, pageTotal)
+        setChevronDim(prevBtn, currentPage <= 1)
+        setChevronDim(nextBtn, currentPage >= pageTotal)
 
         val pm = packageManager
-        val colCount = PreferencesManager.cols
+        val rows = PreferencesManager.rows
+        val cols = PreferencesManager.cols
+        val mode = PreferencesManager.iconMode
+        val sizePref = PreferencesManager.labelSize
+        val symbolCqw = min(9f, 22f / rows)
+        val gapCqw = min(1.55f, 5f / rows)
+        val labelCqw = min(15f / cols, ((if (mode == 0) 3.7f else 2.85f) * sizePref / 100f))
+        val symbolPx = cqw(symbolCqw).roundToInt()
+        val itemMargin = max(1, dp(1f).roundToInt())
+        val customFont = FontManager.loadCustomFont(this)
 
-        for (rowIndex in page.apps.indices step colCount) {
+        for (rowIndex in 0 until rows) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.layoutParams = LinearLayout.LayoutParams(
@@ -554,47 +854,62 @@ class MainActivity : Activity() {
                 1f
             )
 
-            for (colIndex in 0 until colCount) {
-                val appIndex = rowIndex + colIndex
-                if (appIndex >= page.apps.size) break
+            for (colIndex in 0 until cols) {
+                val appIndex = rowIndex * cols + colIndex
+                if (appIndex >= page.apps.size) {
+                    val spacer = View(this)
+                    spacer.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                    row.addView(spacer)
+                    continue
+                }
 
                 val app = page.apps[appIndex]
                 val item = layoutInflater.inflate(R.layout.item_app, row, false)
-                val icon = item.findViewById<android.widget.ImageView>(R.id.icon)
+                val icon = item.findViewById<ImageView>(R.id.icon)
                 val label = item.findViewById<TextView>(R.id.label)
 
                 label.text = app.loadLabel(pm)
+                setTextPx(label, labelCqw)
+                if (customFont != null) {
+                    label.setTypeface(customFont, Typeface.BOLD)
+                } else {
+                    label.typeface = weight600()
+                }
+                label.setTextColor(Color.BLACK)
+                label.setIncludeFontPadding(false)
 
-                val mode = PreferencesManager.iconMode
-                val drawable = IconProcessor.processIcon(this, app.activityInfo.applicationInfo, mode)
+                val drawable = if (mode == 0) null else IconProcessor.processIcon(
+                    this, app.activityInfo.applicationInfo, mode, symbolPx, Color.BLACK
+                )
                 if (drawable != null) {
                     icon.setImageDrawable(drawable)
                     icon.visibility = View.VISIBLE
+                    icon.layoutParams = LinearLayout.LayoutParams(symbolPx, symbolPx)
+                    icon.scaleType = ImageView.ScaleType.FIT_CENTER
                 } else {
                     icon.visibility = View.GONE
                 }
 
-                if (PreferencesManager.showBorders) {
-                    item.setBackgroundResource(R.drawable.bg_border_rect)
-                } else {
-                    item.setBackgroundResource(0)
-                }
+                val labelLp = label.layoutParams as LinearLayout.LayoutParams
+                labelLp.topMargin = if (drawable != null) cqw(gapCqw).roundToInt() else 0
+                label.layoutParams = labelLp
 
-                FontManager.applyToTextView(this, label)
+                if (PreferencesManager.showBorders) {
+                    item.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(Color.TRANSPARENT)
+                        cornerRadius = cqw(0.42f)
+                        setStroke(max(1, cqw(0.31f).roundToInt()), Color.BLACK)
+                    }
+                } else {
+                    item.background = null
+                }
 
                 val itemParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                itemParams.setMargins(2, 2, 2, 2)
+                itemParams.setMargins(itemMargin, itemMargin, itemMargin, itemMargin)
                 item.layoutParams = itemParams
 
-                item.setOnClickListener {
-                    val launchIntent = Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_LAUNCHER)
-                        component = ComponentName(app.activityInfo.packageName, app.activityInfo.name)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                    }
-                    startActivity(launchIntent)
-                }
-
+                item.setOnClickListener { launchApp(app) }
                 item.setOnLongClickListener {
                     showAppOptions(app)
                     true
@@ -611,111 +926,213 @@ class MainActivity : Activity() {
         val pm = packageManager
         val label = app.loadLabel(pm).toString()
         val pkgName = app.activityInfo.packageName
-        val isPinned = pinnedApps.contains(pkgName)
         val appInfo = app.activityInfo.applicationInfo
         val isSystemApp = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
         val isUpdatedSystemApp = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
         val canUninstall = !isSystemApp || isUpdatedSystemApp
 
-        val options = mutableListOf<String>()
-        options.add("Set as Home App")
-        options.add(if (isPinned) "Unpin from Top" else "Pin to Top")
-        if (canUninstall) {
-            options.add("Uninstall")
-        }
-        options.add("App Info")
-
-        AlertDialog.Builder(this)
-            .setTitle(label)
-            .setItems(options.toTypedArray()) { _, which ->
-                when (options[which]) {
-                    "Set as Home App" -> {
-                        PreferencesManager.kioskPackage = pkgName
-                        PreferencesManager.kioskEnabled = true
-                        Toast.makeText(this, "Home App set", Toast.LENGTH_SHORT).show()
-                    }
-                    "Pin to Top" -> {
-                        pinnedApps.add(pkgName)
-                        PreferencesManager.pinnedApps = pinnedApps
-                        renderPinnedApps()
-                        Toast.makeText(this, "Pinned to top", Toast.LENGTH_SHORT).show()
-                    }
-                    "Unpin from Top" -> {
-                        pinnedApps.remove(pkgName)
-                        PreferencesManager.pinnedApps = pinnedApps
-                        renderPinnedApps()
-                        Toast.makeText(this, "Unpinned", Toast.LENGTH_SHORT).show()
-                    }
-                    "Uninstall" -> {
-                        val uninstallIntent = Intent(Intent.ACTION_DELETE).apply {
-                            data = Uri.parse("package:$pkgName")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(uninstallIntent)
-                    }
-                    "App Info" -> {
-                        val infoIntent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:$pkgName")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(infoIntent)
-                    }
-                }
+        val options = mutableListOf<Pair<String, () -> Unit>>()
+        options.add("Set as Home App" to {
+            PreferencesManager.kioskPackage = pkgName
+            PreferencesManager.kioskEnabled = true
+            showToast("Home App set")
+        })
+        val currentlyPinned = pinnedApps.contains(pkgName)
+        options.add((if (currentlyPinned) "Unpin from Top" else "Pin to Top") to {
+            if (currentlyPinned) {
+                pinnedApps.remove(pkgName)
+                PreferencesManager.pinnedApps = pinnedApps
+                renderPinnedApps()
+                showToast("Unpinned")
+            } else {
+                pinnedApps.add(pkgName)
+                PreferencesManager.pinnedApps = pinnedApps
+                renderPinnedApps()
+                val msg = if (PreferencesManager.showPinned) "Pinned to top" else "Pinned · enable Show Pinned Apps in Settings"
+                showToast(msg)
             }
-            .show()
+        })
+        if (canUninstall) {
+            options.add("Uninstall" to {
+                val uninstallIntent = Intent(Intent.ACTION_DELETE).apply {
+                    data = Uri.parse("package:$pkgName")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(uninstallIntent)
+            })
+        }
+        options.add("App Info" to {
+            val infoIntent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$pkgName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(infoIntent)
+        })
+        options.add("Cancel" to {})
+
+        val view = layoutInflater.inflate(R.layout.dialog_app_options, screenRoot, false)
+        val sheet = view.findViewById<FrameLayout>(R.id.app_options_sheet)
+        sheet.setBackgroundColor(Color.argb(102, 0, 0, 0))
+        sheet.setOnClickListener { dismissAppOptions() }
+        val rootLayout = view.findViewById<LinearLayout>(R.id.app_options_root)
+        rootLayout.background = roundedBg(Color.WHITE, Color.BLACK, 2f, 2f)
+        rootLayout.isClickable = true
+        val pad = cqw(4f).roundToInt()
+        rootLayout.setPadding(pad, pad, pad, pad)
+        rootLayout.layoutParams = FrameLayout.LayoutParams(
+            cqw(77.1f).roundToInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        )
+
+        val title = view.findViewById<TextView>(R.id.app_options_title)
+        title.text = label
+        setTextPx(title, 3.5f)
+        title.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        title.setIncludeFontPadding(false)
+        (title.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = cqw(1f).roundToInt()
+            bottomMargin = cqw(3f).roundToInt()
+            title.layoutParams = this
+        }
+
+        val buttonContainer = view.findViewById<LinearLayout>(R.id.app_options_buttons)
+        for ((text, action) in options) {
+            val button = Button(this)
+            button.text = text
+            button.isAllCaps = false
+            button.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            button.setIncludeFontPadding(false)
+            button.setTextColor(Color.BLACK)
+            setTextPx(button, 3f)
+            button.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            button.stateListAnimator = null
+            button.background = null
+            button.minWidth = 0
+            button.minHeight = cqw(9f).roundToInt()
+            button.setPadding(cqw(1f).roundToInt(), 0, cqw(1f).roundToInt(), 0)
+            button.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            button.setOnClickListener {
+                dismissAppOptions(refresh = false)
+                action()
+            }
+            buttonContainer.addView(button)
+        }
+
+        dismissAppOptions(refresh = false)
+        screenRoot.addView(view)
+        appOptionsOverlay = view
+    }
+
+    private fun dismissAppOptions(refresh: Boolean = true) {
+        val overlay = appOptionsOverlay ?: return
+        screenRoot.removeView(overlay)
+        appOptionsOverlay = null
+        if (refresh) triggerEInkRefresh()
+    }
+
+    override fun onBackPressed() {
+        if (appOptionsOverlay != null) {
+            dismissAppOptions()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     private fun renderPinnedApps() {
         pinnedContainer.removeAllViews()
-        if (!PreferencesManager.showPinned || pinnedApps.isEmpty()) {
-            pinnedContainer.visibility = View.GONE
-            return
-        }
-        pinnedContainer.visibility = View.VISIBLE
+        val filtering = ::searchEdit.isInitialized && searchEdit.text.isNotEmpty()
+        val pinnedList = pinnedApps.mapNotNull { pkg -> allApps.find { it.activityInfo.packageName == pkg } }
+        val showPinnedSection = PreferencesManager.showPinned && pinnedList.isNotEmpty() && !filtering
+        pinnedScroll.visibility = if (showPinnedSection) View.VISIBLE else View.GONE
+        pinnedHeadingRow.visibility = if (showPinnedSection) View.VISIBLE else View.GONE
+        if (!showPinnedSection) return
+        pinnedScroll.scrollTo(0, 0)
+
         val pm = packageManager
-        for (pkg in pinnedApps) {
-            val app = allApps.find { it.activityInfo.packageName == pkg } ?: continue
-            val item = layoutInflater.inflate(R.layout.item_app, pinnedContainer, false)
-            val icon = item.findViewById<android.widget.ImageView>(R.id.icon)
-            val label = item.findViewById<TextView>(R.id.label)
+        val gap = cqw(1.6f).roundToInt()
+        val contentWidth = resources.displayMetrics.widthPixels - cqw(2.5f) * 2f - cqw(2f) * 2f
+        val chipWidth = (contentWidth * 0.32f).roundToInt()
+        val chipHeight = cqw(10f).roundToInt()
+        val iconSize = cqw(4.7f).roundToInt()
+        val mode = PreferencesManager.iconMode
+        val customFont = FontManager.loadCustomFont(this)
 
-            label.text = app.loadLabel(pm)
-            val mode = PreferencesManager.iconMode
-            val drawable = IconProcessor.processIcon(this, app.activityInfo.applicationInfo, mode)
-            if (drawable != null) {
-                icon.setImageDrawable(drawable)
-                icon.visibility = View.VISIBLE
-            } else {
-                icon.visibility = View.GONE
+        var rowIndex = 0
+        for (chunk in pinnedList.chunked(3)) {
+            val rowView = LinearLayout(this)
+            rowView.orientation = LinearLayout.HORIZONTAL
+            rowView.gravity = Gravity.CENTER
+            rowView.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (rowIndex > 0) topMargin = gap
             }
+            rowIndex++
+            chunk.forEachIndexed { idx, app ->
+                val chip = layoutInflater.inflate(R.layout.item_pinned, rowView, false)
+                val lp = LinearLayout.LayoutParams(chipWidth, chipHeight)
+                if (idx > 0) lp.marginStart = gap
+                chip.layoutParams = lp
+                chip.background = roundedBg(Color.WHITE, Color.BLACK, 1.6f, 1.6f)
+                chip.setPadding(cqw(1f).roundToInt(), 0, cqw(1f).roundToInt(), 0)
 
-            if (PreferencesManager.showBorders) {
-                item.setBackgroundResource(R.drawable.bg_border_rect)
-            } else {
-                item.setBackgroundResource(0)
-            }
-
-            FontManager.applyToTextView(this, label)
-
-            val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            params.setMargins(2, 2, 2, 2)
-            item.layoutParams = params
-
-            item.setOnClickListener {
-                val launchIntent = Intent(Intent.ACTION_MAIN).apply {
-                    addCategory(Intent.CATEGORY_LAUNCHER)
-                    component = ComponentName(app.activityInfo.packageName, app.activityInfo.name)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                val icon = chip.findViewById<ImageView>(R.id.icon)
+                val label = chip.findViewById<TextView>(R.id.label)
+                val inkColor = Color.BLACK
+                label.text = app.loadLabel(pm)
+                setTextPx(label, 2.7f)
+                if (customFont != null) {
+                    label.setTypeface(customFont, Typeface.BOLD)
+                } else {
+                    label.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
-                startActivity(launchIntent)
-            }
+                label.setTextColor(inkColor)
+                label.setIncludeFontPadding(false)
 
-            item.setOnLongClickListener {
-                showAppOptions(app)
-                true
-            }
+                val drawable = if (mode == 0) null else IconProcessor.processIcon(
+                    this, app.activityInfo.applicationInfo, mode, iconSize, inkColor
+                )
+                if (drawable != null) {
+                    icon.setImageDrawable(drawable)
+                    icon.visibility = View.VISIBLE
+                    icon.layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
+                    icon.scaleType = ImageView.ScaleType.FIT_CENTER
+                } else {
+                    icon.visibility = View.GONE
+                }
+                (label.layoutParams as LinearLayout.LayoutParams).apply {
+                    marginStart = if (drawable != null) cqw(1.3f).roundToInt() else 0
+                    label.layoutParams = this
+                }
 
-            pinnedContainer.addView(item)
+                chip.setOnClickListener { launchApp(app) }
+                chip.setOnLongClickListener {
+                    showAppOptions(app)
+                    true
+                }
+                rowView.addView(chip)
+            }
+            pinnedContainer.addView(rowView)
+        }
+        capPinnedHeight()
+    }
+
+    private fun capPinnedHeight() {
+        pinnedScroll.post {
+            val maxH = cqw(22f).roundToInt()
+            val contentH = pinnedContainer.height
+            val lp = pinnedScroll.layoutParams
+            val target = if (contentH > maxH) maxH else ViewGroup.LayoutParams.WRAP_CONTENT
+            if (lp.height != target) {
+                lp.height = target
+                pinnedScroll.layoutParams = lp
+            }
         }
     }
 
@@ -795,11 +1212,151 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showLightHud(msg: String) {
-        hudToast?.cancel()
-        hudToast = Toast.makeText(this, msg, Toast.LENGTH_SHORT).apply {
-            show()
+    private fun pct(value: Int): Int = Math.round(value * 100f / FrontlightController.MAX_VALUE)
+
+    private fun handleLightBoundary(value: Int, warm: Boolean) {
+        val atBoundary = value <= 0 || value >= FrontlightController.MAX_VALUE
+        if (warm) {
+            if (atBoundary && !warmBoundaryHit) {
+                pageLabel.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                warmBoundaryHit = true
+            } else if (!atBoundary) {
+                warmBoundaryHit = false
+            }
+        } else {
+            if (atBoundary && !coldBoundaryHit) {
+                pageLabel.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                coldBoundaryHit = true
+            } else if (!atBoundary) {
+                coldBoundaryHit = false
+            }
         }
+    }
+
+    private fun showLightHud(label: String, pct: Int, warmSide: Boolean) {
+        val hud = lightHudView ?: createLightHud().also {
+            lightHudView = it
+            screenRoot.addView(it)
+        }
+        lightHudText?.text = "$label · $pct%"
+        lightHudIcon?.setImageResource(if (warmSide) R.drawable.ic_sun else R.drawable.ic_snowflake)
+        val barW = (lightHudBarMaxWidth * pct / 100f).roundToInt()
+        lightHudBar?.layoutParams = LinearLayout.LayoutParams(
+            barW.coerceAtLeast(0),
+            cqw(1.5f).roundToInt()
+        ).apply {
+            topMargin = cqw(2f).roundToInt()
+        }
+        val lp = hud.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = Gravity.CENTER
+        lp.leftMargin = 0
+        lp.rightMargin = 0
+        lp.topMargin = 0
+        lp.bottomMargin = 0
+        hud.layoutParams = lp
+        hud.visibility = View.VISIBLE
+        handler.removeCallbacks(hideLightHudRunnable)
+        handler.postDelayed(hideLightHudRunnable, 1800L)
+    }
+
+    private fun createLightHud(): LinearLayout {
+        val widthPx = resources.displayMetrics.widthPixels
+        val heightPx = resources.displayMetrics.heightPixels
+        val hudWidth = (widthPx * 0.48f).roundToInt()
+        val pad = cqw(3f).roundToInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = roundedBg(Color.WHITE, Color.BLACK, 2f, 1.4f)
+            setPadding(pad, pad, pad, pad)
+            layoutParams = FrameLayout.LayoutParams(
+                hudWidth,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+        }
+        val icon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            layoutParams = LinearLayout.LayoutParams(cqw(5f).roundToInt(), cqw(5f).roundToInt()).apply {
+                marginEnd = cqw(1.5f).roundToInt()
+            }
+        }
+        val label = TextView(this).apply {
+            setTextColor(Color.BLACK)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+            setIncludeFontPadding(false)
+        }
+        setTextPx(label, 3.6f)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        row.addView(icon)
+        row.addView(label)
+        val bar = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(0, cqw(1.5f).roundToInt()).apply {
+                topMargin = cqw(2f).roundToInt()
+            }
+        }
+        container.addView(row)
+        container.addView(bar)
+        lightHudIcon = icon
+        lightHudText = label
+        lightHudBar = bar
+        lightHudBarMaxWidth = (hudWidth - 2 * pad).coerceAtLeast(1)
+        return container
+    }
+
+    private fun showToast(msg: String, durationMs: Long = 1800L) {
+        handler.removeCallbacks(hideToastRunnable)
+        val tv = toastView ?: TextView(this).apply {
+            setTextColor(Color.BLACK)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            background = roundedBg(Color.WHITE, Color.BLACK, 2f, 1.6f)
+            gravity = Gravity.CENTER
+            setIncludeFontPadding(false)
+            isClickable = false
+            isFocusable = false
+            setPadding(cqw(3f).roundToInt(), cqw(1.8f).roundToInt(), cqw(3f).roundToInt(), cqw(1.8f).roundToInt())
+        }.also {
+            setTextPx(it, 3f)
+            it.maxWidth = (resources.displayMetrics.widthPixels * 0.8f).roundToInt()
+        }
+        if (toastView == null) {
+            toastView = tv
+            val lp0 = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = dpToPx(76).roundToInt()
+            }
+            screenRoot.addView(tv, lp0)
+        }
+        tv.text = msg
+        tv.visibility = View.VISIBLE
+        handler.postDelayed(hideToastRunnable, durationMs)
+    }
+
+    private fun setChevronDim(btn: ImageButton, dim: Boolean) {
+        btn.alpha = 1f
+        if (dim) btn.setColorFilter(disabledChevronColor) else btn.clearColorFilter()
+    }
+
+    private fun openSettings(extra: String? = null) {
+        expectSettingsReturn = true
+        val intent = Intent(this, SettingsActivity::class.java)
+        if (extra != null) intent.putExtra(extra, true)
+        startActivity(intent)
     }
 
     private fun swipeUp() {
@@ -811,11 +1368,11 @@ class MainActivity : Activity() {
     private fun triggerEInkRefresh() {
         val overlay = View(this)
         overlay.setBackgroundColor(Color.BLACK)
-        root.addView(overlay, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        screenRoot.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         handler.postDelayed({
             overlay.setBackgroundColor(Color.WHITE)
             handler.postDelayed({
-                root.removeView(overlay)
+                screenRoot.removeView(overlay)
             }, 80)
         }, 80)
     }
@@ -830,7 +1387,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        FrontlightController.restoreLightIfNeeded(this)
+        FrontlightController.refresh()
         if (PreferencesManager.kioskEnabled) {
             val now = SystemClock.elapsedRealtime()
             val timeSinceLastLaunch = now - lastKioskLaunch
@@ -839,7 +1396,7 @@ class MainActivity : Activity() {
                 if (consecutiveQuickReturns >= 4) {
                     PreferencesManager.kioskEnabled = false
                     consecutiveQuickReturns = 0
-                    Toast.makeText(this, "Home App loop detected: Mode OFF", Toast.LENGTH_LONG).show()
+                    showToast("Home App loop detected: Mode OFF", 3000L)
                 }
             } else {
                 consecutiveQuickReturns = 0
@@ -863,6 +1420,12 @@ class MainActivity : Activity() {
         recalcPages()
         applySettings()
         renderPage()
+        if (expectSettingsReturn) {
+            expectSettingsReturn = false
+            handler.postDelayed({
+                if (!isFinishing && !isDestroyed) triggerEInkRefresh()
+            }, 200)
+        }
     }
 
     override fun onPause() {
@@ -887,10 +1450,11 @@ class MainActivity : Activity() {
             if (homeTapCount >= 5) {
                 homeTapCount = 0
                 PreferencesManager.kioskEnabled = false
-                Toast.makeText(this, "Home App mode OFF", Toast.LENGTH_SHORT).show()
+                showToast("Home App mode OFF")
             }
         } else {
             // Launcher mode: pressing Home returns to first page and clears search
+            dismissAppOptions()
             if (currentPage != 1) {
                 currentPage = 1
                 renderPage()
@@ -904,7 +1468,7 @@ class MainActivity : Activity() {
     private fun toggleKioskMode() {
         if (PreferencesManager.kioskEnabled) {
             PreferencesManager.kioskEnabled = false
-            Toast.makeText(this, "Home App mode OFF", Toast.LENGTH_SHORT).show()
+            showToast("Home App mode OFF")
         } else {
             val pkg = PreferencesManager.kioskPackage
             if (pkg != null) {
@@ -915,11 +1479,9 @@ class MainActivity : Activity() {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                     startActivity(intent)
                 }
-                Toast.makeText(this, "Home App mode ON", Toast.LENGTH_SHORT).show()
+                showToast("Home App mode ON")
             } else {
-                startActivity(Intent(this, SettingsActivity::class.java).apply {
-                    putExtra("EXTRA_PICK_KIOSK", true)
-                })
+                openSettings("EXTRA_PICK_KIOSK")
             }
         }
     }
@@ -954,6 +1516,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val MAX_LIGHT = 255f
+
         var instance: MainActivity? = null
             private set
     }

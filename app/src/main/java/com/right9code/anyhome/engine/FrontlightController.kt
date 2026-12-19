@@ -5,17 +5,34 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.File
-import java.io.FileOutputStream
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
 
+/**
+ * Bigme HiBreak / B6 front light control (TI LM3630A dual-string driver).
+ *
+ * Mirrors the approach used by bigmelight.koplugin: write the driver nodes
+ * directly when they are writable, otherwise fall back to a single `su` call.
+ * Both channels are independent; Android's generic brightness is never touched.
+ */
 object FrontlightController {
     private const val TAG = "FrontlightController"
     private const val DEV_DIR = "/sys/bus/i2c/devices/2-0036"
     private const val COLD_PATH = "$DEV_DIR/lm3630a_cold_light"
     private const val WARM_PATH = "$DEV_DIR/lm3630a_warm_light"
+    private const val PREFS_NAME = "frontlight_prefs"
+    private const val KEY_LAST_COLD = "last_cold"
+    private const val KEY_LAST_WARM = "last_warm"
     const val MAX_VALUE = 255
+
+    private var appContext: Context? = null
+    private var turningOff = false
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -28,135 +45,261 @@ object FrontlightController {
     var currentWarm: Int = 0
         private set
 
+    @Volatile
+    var rootAvailable: Boolean = false
+        private set
+
+    @Volatile
+    var driverAvailable: Boolean = false
+        private set
+
     private var directIoAvailable = false
     private var syncScheduled = false
 
+    private var rootProcess: Process? = null
+    private var rootWriter: BufferedWriter? = null
+    private var rootReader: BufferedReader? = null
+
     fun init(context: Context) {
+        appContext = context.applicationContext
         executor.execute {
-            try {
-                directIoAvailable = testDirectIo()
-                if (!directIoAvailable) {
-                    // Try to grant permissions for zero-latency direct writes
-                    Runtime.getRuntime().exec(arrayOf("su", "-c", "chmod 666 $COLD_PATH $WARM_PATH 2>/dev/null")).waitFor()
-                    directIoAvailable = testDirectIo()
-                }
-                currentCold = readSysfs(COLD_PATH) ?: readSystemSetting(context, "ColdValue") ?: 0
-                currentWarm = readSysfs(WARM_PATH) ?: readSystemSetting(context, "WarmValue") ?: 0
-                Log.d(TAG, "Initialized cold=$currentCold warm=$currentWarm directIo=$directIoAvailable")
-            } catch (e: Exception) {
-                Log.e(TAG, "Init error", e)
+            val sp = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (sp != null) {
+                lastCold = sp.getInt(KEY_LAST_COLD, 0)
+                lastWarm = sp.getInt(KEY_LAST_WARM, 0)
             }
+            rootAvailable = hasRoot()
+            driverAvailable = File(COLD_PATH).exists() && File(WARM_PATH).exists()
+            // Make the nodes writable once, the way the KOReader plugin does.
+            if (!isWritable()) runRoot("chmod 666 $COLD_PATH $WARM_PATH")
+            directIoAvailable = isWritable()
+            currentCold = readNode(COLD_PATH)
+            currentWarm = readNode(WARM_PATH)
+            Log.d(TAG, "cold=$currentCold warm=$currentWarm root=$rootAvailable direct=$directIoAvailable")
         }
     }
 
-    private fun testDirectIo(): Boolean {
-        return try {
-            val fCold = File(COLD_PATH)
-            val fWarm = File(WARM_PATH)
-            fCold.exists() && fCold.canWrite() && fWarm.exists() && fWarm.canWrite()
-        } catch (e: Exception) {
-            false
+    fun refresh() {
+        executor.execute {
+            currentCold = readNode(COLD_PATH)
+            currentWarm = readNode(WARM_PATH)
         }
     }
 
-    private fun readSysfs(path: String): Int? {
-        return try {
-            val file = File(path)
-            if (file.exists() && file.canRead()) {
-                FileInputStream(file).bufferedReader().use { reader ->
-                    reader.readLine()?.trim()?.toIntOrNull()
+    private fun hasRoot(): Boolean = runRoot("id").contains("uid=0")
+
+    private fun isWritable(): Boolean = try {
+        val c = File(COLD_PATH)
+        val w = File(WARM_PATH)
+        c.canWrite() && w.canWrite()
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun readNode(path: String): Int {
+        try {
+            val sysfs = FileInputStream(File(path)).bufferedReader().use {
+                it.readLine()?.trim()?.toIntOrNull()
+            }
+            if (sysfs != null) return sysfs
+        } catch (_: Exception) {
+            // SELinux blocks direct sysfs reads for apps; fall through to root.
+        }
+        return runRoot("cat $path").trim().toIntOrNull() ?: 0
+    }
+
+    private fun ensureRootShell(): Pair<BufferedWriter, BufferedReader>? {
+        synchronized(this) {
+            val proc = rootProcess
+            if (proc != null && proc.isAlive && rootWriter != null && rootReader != null) {
+                return rootWriter!! to rootReader!!
+            }
+            closeRootShell()
+            return try {
+                val p = ProcessBuilder("su").redirectErrorStream(true).start()
+                val w = BufferedWriter(OutputStreamWriter(p.outputStream))
+                val r = BufferedReader(InputStreamReader(p.inputStream))
+                val marker = "ROOT_READY_${System.nanoTime()}"
+                w.write("echo $marker\n")
+                w.flush()
+                var ready = false
+                while (true) {
+                    val line = r.readLine() ?: break
+                    if (line == marker) { ready = true; break }
                 }
-            } else {
+                if (!ready) {
+                    p.destroy()
+                    null
+                } else {
+                    rootProcess = p
+                    rootWriter = w
+                    rootReader = r
+                    w to r
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "failed to open persistent root shell", e)
                 null
             }
-        } catch (e: Exception) {
-            null
         }
     }
 
-    private fun readSystemSetting(context: Context, key: String): Int? {
-        return try {
-            Settings.System.getInt(context.contentResolver, key)
-        } catch (e: Exception) {
-            null
+    private fun closeRootShell() {
+        synchronized(this) {
+            try { rootWriter?.close() } catch (_: Exception) {}
+            try { rootReader?.close() } catch (_: Exception) {}
+            try { rootProcess?.destroy() } catch (_: Exception) {}
+            rootWriter = null
+            rootReader = null
+            rootProcess = null
         }
+    }
+
+    private fun runRoot(cmd: String): String {
+        val (writer, reader) = ensureRootShell() ?: return runRootFallback(cmd)
+        val marker = "CMD_DONE_${System.nanoTime()}"
+        return try {
+            writer.write("$cmd; echo $marker\n")
+            writer.flush()
+            val sb = StringBuilder()
+            while (true) {
+                val line = reader.readLine() ?: throw java.io.IOException("root shell closed")
+                if (line == marker) break
+                if (sb.isNotEmpty()) sb.append('\n')
+                sb.append(line)
+            }
+            sb.toString().trim()
+        } catch (e: Exception) {
+            Log.w(TAG, "persistent root shell failed: $cmd", e)
+            closeRootShell()
+            runRootFallback(cmd)
+        }
+    }
+
+    private fun runRootFallback(cmd: String): String = try {
+        val process = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+        val out = process.inputStream.bufferedReader().readText().trim()
+        process.waitFor()
+        out
+    } catch (e: Exception) {
+        Log.w(TAG, "root command failed: $cmd", e)
+        ""
     }
 
     fun adjustCold(context: Context, delta: Int): Int {
-        val newVal = (currentCold + delta).coerceIn(0, MAX_VALUE)
-        setCold(context, newVal)
-        return newVal
+        val next = (currentCold + delta).coerceIn(0, MAX_VALUE)
+        setCold(context, next)
+        return next
     }
 
     fun adjustWarm(context: Context, delta: Int): Int {
-        val newVal = (currentWarm + delta).coerceIn(0, MAX_VALUE)
-        setWarm(context, newVal)
-        return newVal
+        val next = (currentWarm + delta).coerceIn(0, MAX_VALUE)
+        setWarm(context, next)
+        return next
     }
 
     fun setCold(context: Context, value: Int) {
-        currentCold = value.coerceIn(0, MAX_VALUE)
-        applyHardware(COLD_PATH, currentCold)
+        val v = value.coerceIn(0, MAX_VALUE)
+        if (v == currentCold) return
+        currentCold = v
+        writeNode(COLD_PATH, v)
         scheduleSystemSync(context)
     }
 
     fun setWarm(context: Context, value: Int) {
-        currentWarm = value.coerceIn(0, MAX_VALUE)
-        applyHardware(WARM_PATH, currentWarm)
+        val v = value.coerceIn(0, MAX_VALUE)
+        if (v == currentWarm) return
+        currentWarm = v
+        writeNode(WARM_PATH, v)
         scheduleSystemSync(context)
     }
 
     fun setBoth(context: Context, cold: Int, warm: Int) {
-        currentCold = cold.coerceIn(0, MAX_VALUE)
-        currentWarm = warm.coerceIn(0, MAX_VALUE)
-        applyHardware(COLD_PATH, currentCold)
-        applyHardware(WARM_PATH, currentWarm)
-        scheduleSystemSync(context)
+        setCold(context, cold)
+        setWarm(context, warm)
     }
 
+    /** Returns true when the light ends up ON. Remembers the last levels. */
+    @Synchronized
     fun toggleLight(context: Context): Boolean {
-        val hwCold = readSysfs(COLD_PATH) ?: currentCold
-        val hwWarm = readSysfs(WARM_PATH) ?: currentWarm
-        return if (hwCold > 0 || hwWarm > 0) {
-            setBoth(context, 0, 0)
-            false // Light is now OFF
+        refreshNow()
+        return if (currentCold > 0 || currentWarm > 0) {
+            lastCold = currentCold
+            lastWarm = currentWarm
+            saveLast()
+            turningOff = true
+            setCold(context, 0)
+            setWarm(context, 0)
+            turningOff = false
+            false
         } else {
-            val sysCold = readSystemSetting(context, "ColdValue")
-                ?: readSystemSetting(context, "LastColdLight")
-                ?: 0
-            val sysWarm = readSystemSetting(context, "WarmValue")
-                ?: readSystemSetting(context, "LastWarmLight")
-                ?: 0
-            val c = if (sysCold > 0 || sysWarm > 0) sysCold else 0
-            val w = if (sysCold > 0 || sysWarm > 0) sysWarm else 40
-            setBoth(context, c, w)
-            true // Light is now ON
+            val c = if (lastCold > 0) lastCold else 0
+            val w = if (lastWarm > 0) lastWarm else 18
+            setCold(context, c)
+            setWarm(context, w)
+            true
         }
     }
 
-    fun restoreLightIfNeeded(context: Context) {
-        executor.execute {
-            try {
-                val hwCold = readSysfs(COLD_PATH) ?: 0
-                val hwWarm = readSysfs(WARM_PATH) ?: 0
-                val sysCold = readSystemSetting(context, "ColdValue") ?: 0
-                val sysWarm = readSystemSetting(context, "WarmValue") ?: 0
+    @Volatile
+    private var lastCold = 0
 
-                // If hardware is off but system has active levels, restore them
-                if (hwCold == 0 && hwWarm == 0 && (sysCold > 0 || sysWarm > 0)) {
-                    setBoth(context, sysCold, sysWarm)
-                    Log.d(TAG, "Restored frontlight from system settings cold=$sysCold warm=$sysWarm")
-                } else {
-                    currentCold = hwCold
-                    currentWarm = hwWarm
+    @Volatile
+    private var lastWarm = 0
+
+    private fun saveLast() {
+        val sp = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) ?: return
+        sp.edit()
+            .putInt(KEY_LAST_COLD, lastCold)
+            .putInt(KEY_LAST_WARM, lastWarm)
+            .apply()
+    }
+
+    fun refreshNow() {
+        currentCold = readNode(COLD_PATH)
+        currentWarm = readNode(WARM_PATH)
+    }
+
+    /** Only sync Bigme's own keys so its UI reflects the change. */
+    private fun scheduleSystemSync(context: Context) {
+        if (!turningOff && (currentCold > 0 || currentWarm > 0)) {
+            lastCold = currentCold
+            lastWarm = currentWarm
+            saveLast()
+        }
+        if (syncScheduled) return
+        syncScheduled = true
+        mainHandler.postDelayed({
+            syncScheduled = false
+            val c = currentCold
+            val w = currentWarm
+            executor.execute {
+                try {
+                    val cmd = "settings put system ColdValue $c; " +
+                        "settings put system LastColdLight $c; " +
+                        "settings put system WarmValue $w; " +
+                        "settings put system LastWarmLight $w"
+                    if (rootAvailable) {
+                        runRoot(cmd)
+                    } else {
+                        val tokens = listOf(
+                            "ColdValue" to c, "LastColdLight" to c,
+                            "WarmValue" to w, "LastWarmLight" to w
+                        )
+                        for ((key, value) in tokens) {
+                            try {
+                                Settings.System.putInt(context.contentResolver, key, value)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "failed to sync light settings", e)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "restoreLightIfNeeded failed", e)
             }
-        }
+        }, 200)
     }
 
-    private fun applyHardware(path: String, value: Int) {
+    private fun writeNode(path: String, value: Int) {
         if (directIoAvailable) {
             try {
                 FileOutputStream(File(path)).use { os ->
@@ -168,37 +311,10 @@ object FrontlightController {
                 directIoAvailable = false
             }
         }
-        // Fallback to async root write
-        executor.execute {
-            try {
-                val cmd = "echo $value > $path 2>/dev/null"
-                Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed fallback write to $path", e)
-            }
-        }
+        executor.execute { runRoot("echo $value > $path") }
     }
 
-    private fun scheduleSystemSync(context: Context) {
-        if (syncScheduled) return
-        syncScheduled = true
-        mainHandler.postDelayed({
-            syncScheduled = false
-            val c = currentCold
-            val w = currentWarm
-            executor.execute {
-                try {
-                    val syncCmd = "settings put system ColdValue $c 2>/dev/null; " +
-                            "settings put system LastColdLight $c 2>/dev/null; " +
-                            "settings put system screen_brightness_cold $c 2>/dev/null; " +
-                            "settings put system WarmValue $w 2>/dev/null; " +
-                            "settings put system LastWarmLight $w 2>/dev/null; " +
-                            "settings put system screen_brightness_warm $w 2>/dev/null"
-                    Runtime.getRuntime().exec(arrayOf("su", "-c", syncCmd))
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to sync system light settings", e)
-                }
-            }
-        }, 200)
-    }
+    fun statusText(): String =
+        "Cool $currentCold/$MAX_VALUE · Warm $currentWarm/$MAX_VALUE · " +
+            (if (directIoAvailable) "direct" else if (rootAvailable) "root" else "no access")
 }
