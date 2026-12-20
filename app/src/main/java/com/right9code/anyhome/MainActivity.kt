@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var battery: TextView
     private lateinit var wifiIcon: ImageView
+    private var wifiNetworkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private lateinit var batteryIcon: ImageView
     private lateinit var settingsBtn: ImageButton
     private lateinit var pinnedScroll: ScrollView
@@ -359,6 +360,13 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             // ignore
         }
+        try {
+            wifiNetworkCallback?.let {
+                (getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(it)
+            }
+        } catch (e: Exception) {
+            // ignore
+        }
     }
 
     private fun loadApps() {
@@ -430,6 +438,8 @@ class MainActivity : Activity() {
     private fun setupHeader() {
         updateTimeAndDate()
         updateBattery()
+        updateWifiIcon()
+        registerWifiCallback()
 
         val filter = android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_TIME_TICK)
@@ -484,6 +494,41 @@ class MainActivity : Activity() {
         lastCharging = charging
 
         battery.text = "${batteryPct}%"
+    }
+
+    private fun updateWifiIcon() {
+        val connected = try {
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val network = cm.activeNetwork
+            val caps = network?.let { cm.getNetworkCapabilities(it) }
+            caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        } catch (e: Exception) {
+            false
+        }
+        wifiIcon.visibility = if (connected) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private fun registerWifiCallback() {
+        try {
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    runOnUiThread { updateWifiIcon() }
+                }
+
+                override fun onLost(network: android.net.Network) {
+                    runOnUiThread { updateWifiIcon() }
+                }
+
+                override fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: android.net.NetworkCapabilities) {
+                    runOnUiThread { updateWifiIcon() }
+                }
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            wifiNetworkCallback = callback
+        } catch (e: Exception) {
+            // ignore
+        }
     }
 
     private val headerReceiver = object : android.content.BroadcastReceiver() {
@@ -1416,6 +1461,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        updateWifiIcon()
         loadApps()
         recalcPages()
         applySettings()
